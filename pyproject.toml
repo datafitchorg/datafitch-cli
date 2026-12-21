@@ -7,7 +7,7 @@ name = "datafitch-cli"
 version = "0.1.0"
 description = "Write, test and publish DataFitch plugins from your own editor."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "DataFitch" }]
 keywords = ["datafitch", "data pipelines", "plugins", "pandas", "etl"]
@@ -58,7 +58,7 @@ addopts = "-ra"
 
 [tool.ruff]
 line-length = 160
-target-version = "py39"
+target-version = "py310"
 src = ["src", "tests", "scripts"]
 # Verbatim copies of the platform's own files: kept byte-for-byte, never reformatted.
 extend-exclude = ["src/datafitch_sdk/__init__.py", "src/datafitch_cli/lint_plugin.py"]
@@ -68,7 +68,8 @@ select = ["E", "F", "W", "B", "S", "UP", "I"]
 ignore = [
     "S603",  # subprocess with a list of arguments, never a shell: that is how plugins are run
     "S404",  # importing subprocess
-    "UP008", "UP004", "UP031", "UP032",  # keep the codebase readable on 3.9 the way it is written
+    "UP008", "UP004", "UP031", "UP032",  # keep the codebase readable the way it is written
+    "B905",  # zip() without strict=: every zip here pairs sequences of equal length by construction
 ]
 
 [tool.ruff.lint.per-file-ignores]

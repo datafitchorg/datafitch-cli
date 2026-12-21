@@ -101,7 +101,7 @@ def read_files(folder):
                 raise PackageError("'%s' cannot be sent: file paths may use letters, digits, '.', '_', '-' and '/' only." % path)
             full = os.path.join(dirpath, name)
             try:
-                with open(full, encoding="utf-8", newline="") as f:
+                with open(full, encoding="utf-8") as f:  # universal newlines, as in _text()
                     files[path] = f.read()
             except UnicodeDecodeError:
                 raise PackageError("'%s' is not a UTF-8 text file. Plugins are text only; remove it or move it out of the folder." % path) from None
@@ -255,7 +255,9 @@ def draft_of(plugin):
 
 
 def _text(path):
-    with open(path, encoding="utf-8", newline="") as f:
+    # Universal newlines: a file saved with Windows line endings is sent with "\n", as the server
+    # (and every other copy of the plugin) has it.
+    with open(path, encoding="utf-8") as f:
         return f.read()
 
 

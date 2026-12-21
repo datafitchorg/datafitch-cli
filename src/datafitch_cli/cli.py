@@ -128,6 +128,15 @@ def _cell(v):
 
 # --------------------------------------------------------------------- helpers
 
+def _shown(path):
+    """A path as short as is clear: relative to the current folder, unless that is on another drive."""
+    try:
+        rel = os.path.relpath(path)
+    except ValueError:  # Windows: a path on another drive has no relative form
+        return os.path.abspath(path)
+    return os.path.abspath(path) if rel.startswith(os.pardir + os.sep + os.pardir) else rel
+
+
 def _folder(args):
     return os.path.abspath(getattr(args, "dir", None) or ".")
 
@@ -402,7 +411,7 @@ def cmd_run(args, out):
             env_values.update(_read_env_file(env_file))
         except OSError as e:
             raise Stop("Cannot read %s: %s" % (env_file, e)) from None
-        out.dim("Secrets and variables may come from %s" % os.path.relpath(env_file))
+        out.dim("Secrets and variables may come from %s" % _shown(env_file))
     for f in m.get("config") or []:
         if isinstance(f, dict) and f.get("type") == "secret":
             value = env_values.get(secret_env_name(f["key"]))
@@ -437,7 +446,7 @@ def cmd_run(args, out):
     print()
     print_table(result.columns, result.rows or [], result.total_rows, limit=args.rows)
     if out_csv:
-        out.ok("\nWrote all %d rows to %s" % (result.total_rows, os.path.relpath(out_csv)))
+        out.ok("\nWrote all %d rows to %s" % (result.total_rows, _shown(out_csv)))
     return OK
 
 
@@ -488,7 +497,7 @@ def cmd_pull(args, out):
         state = package.load_state(folder)
         local = _read(folder)
         if not state or package.fingerprint(local) != state.get("fingerprint"):
-            raise Stop("%s has changes that are not on the server. Push them first, or pull with --force to replace them." % os.path.relpath(folder))
+            raise Stop("%s has changes that are not on the server. Push them first, or pull with --force to replace them." % _shown(folder))
     draft = package.draft_of(plugin)
     try:
         package.write(folder, draft)
@@ -497,7 +506,7 @@ def cmd_pull(args, out):
     local = _read(folder)
     package.save_state(folder, url, plugin, local)
     extra = sorted(set(local["files"]) - set(draft["files"]))
-    out.ok("Pulled %s into %s." % (args.key, os.path.relpath(folder)))
+    out.ok("Pulled %s into %s." % (args.key, _shown(folder)))
     if extra:
         out.warn("These local files are not on the server and were left alone: %s" % ", ".join(extra))
     return OK
