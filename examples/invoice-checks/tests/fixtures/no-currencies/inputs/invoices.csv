@@ -1,0 +1,2 @@
+invoice_id,amount,currency,issued_date,due_date
+INV-1,10,USD,2024-03-01,2024-03-31

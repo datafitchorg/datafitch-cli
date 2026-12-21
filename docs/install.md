@@ -22,11 +22,27 @@ package manager (`brew install python@3.11`, `sudo apt install python3.11 python
 [pipx](https://pipx.pypa.io) installs command-line tools in their own environment, so they never
 clash with your projects' packages, and puts `datafitch` on your PATH.
 
+Install pipx with your system's package manager:
+
+| System | Install pipx |
+|---|---|
+| macOS ([Homebrew](https://brew.sh)) | `brew install pipx` then `pipx ensurepath` |
+| Debian, Ubuntu | `sudo apt install pipx` then `pipx ensurepath` |
+| Fedora | `sudo dnf install pipx` then `pipx ensurepath` |
+| Windows (PowerShell) | `py -m pip install --user pipx` then `py -m pipx ensurepath` |
+
+**Open a new terminal**: `ensurepath` adds pipx's folder (`~/.local/bin` on macOS and Linux) to your
+PATH, and only new terminals see the change. Then:
+
 ```console
-$ python3 -m pip install --user pipx
-$ python3 -m pipx ensurepath          # then open a new terminal
 $ pipx install datafitch-cli
 ```
+
+On macOS, use Homebrew's pipx rather than `python3 -m pip install pipx`: the `python3` that comes
+with macOS is too old for the CLI. Homebrew's pipx brings a recent Python of its own.
+
+If pipx says `'~/.local/bin' is not on your PATH` and you already ran `pipx ensurepath`, open a new
+terminal. To use `datafitch` in the current one, run `export PATH="$HOME/.local/bin:$PATH"`.
 
 ### Or: in a virtual environment
 
@@ -49,14 +65,25 @@ $ python3 -m pip install "git+https://github.com/datafitchorg/datafitch-cli"
 
 ```console
 $ datafitch --version
-datafitch-cli 0.1.0 (plugin rules v1)
-
-$ datafitch plugin init hello --id acme.hello
-$ datafitch plugin test hello
+datafitch-cli 0.1.1 (plugin rules v1)
 ```
 
-The last command should end with **All checks passed.** If `datafitch` is not found, use
-`python3 -m datafitch_cli` in its place, or open a new terminal after `pipx ensurepath`.
+If `datafitch` is not found, open a new terminal (after `pipx ensurepath`), or use
+`python3 -m datafitch_cli` in its place.
+
+## 4. After you install: your first plugin
+
+```console
+$ mkdir -p ~/plugins && cd ~/plugins
+$ datafitch plugin templates
+$ datafitch plugin init my-first --id acme.my-first --template row-transform
+$ cd my-first
+$ datafitch plugin test
+```
+
+The last command should end with **All checks passed.** Then open the folder in your editor, change
+`plugin.yaml`, `src/main.py` and the test cases, and test again. `datafitch --help` lists these
+steps; the [quick start](quickstart.md) and the [walkthrough](walkthrough.md) take it from here.
 
 ## Upgrading and removing
 

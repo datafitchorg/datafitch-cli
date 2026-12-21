@@ -21,6 +21,18 @@ Usually indentation (YAML uses spaces, not tabs) or a value with a `:` that need
 Plugins may not reach the host machine. Read inputs from `inputs`, settings from `config`, and call
 APIs with `ctx.http`. The allowed modules are listed in the error message.
 
+### `ModuleNotFoundError: No module named 'pricing'`
+
+The module is not where the import says. Modules are named by their path from the entry file's
+folder: `src/pricing/rules.py` is imported as `pricing.rules`, not `src.pricing.rules`. Names must be
+valid Python names (`my_helper.py`, not `my-helper.py`), and the entry file (`main.py`) cannot be
+imported by other files. See [More than one file](plugin-folder.md#more-than-one-file).
+
+### `src/json.py has the same name as the 'json' module and would hide it`
+
+A plugin module may not share a name with a library plugins can import. Rename the file
+(`json_tools.py`) and its imports.
+
 ### `Input 'rows' is missing required column(s): country`
 
 A test case's `inputs/rows.csv` lacks a column plugin.yaml lists under that input's

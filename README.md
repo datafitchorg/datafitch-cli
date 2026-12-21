@@ -46,7 +46,7 @@ folder, with the output of every step.
 | **Local checks and tests** | `datafitch plugin test` runs the checks and test cases the server runs, the same way, and reports them in the same words, so "passes here" means "passes there". |
 | **Local runs** | `datafitch plugin run` tries a plugin on your own CSV files, with secrets from environment variables. |
 | **Sync with DataFitch** | `pull`, `push`, `status` and `publish` keep a folder on your machine and the plugin in DataFitch in step, and refuse to silently overwrite changes made in the browser. |
-| **Templates and examples** | Three templates for `init`, and [five complete example plugins](examples). |
+| **Templates and examples** | Three templates for `init`, and [six complete example plugins](examples). |
 
 The browser wizard keeps working alongside the CLI. A plugin you push opens in the wizard, and one
 made in the wizard can be pulled to your machine. When the same plugin is edited in both places,
@@ -92,7 +92,8 @@ permissions:
   network: []              # no network access
 ```
 
-`src/main.py`:
+`src/main.py` (a plugin can have more modules and packages under `src/`; see
+[invoice-checks](examples/invoice-checks)):
 
 ```python
 import re
@@ -120,16 +121,65 @@ before they add the block.
 
 ## Install
 
-You need Python 3.10 or newer.
+You need Python 3.10 or newer. The recommended way is [pipx](https://pipx.pypa.io), which gives the
+CLI its own environment and puts `datafitch` on your PATH.
+
+**macOS** (with [Homebrew](https://brew.sh)):
 
 ```console
-$ pipx install datafitch-cli            # recommended: its own environment, on your PATH
-$ python -m pip install datafitch-cli   # or into a virtual environment
-$ datafitch --version
+brew install pipx
+pipx ensurepath
 ```
 
-For editor completions, install it into the virtual environment your editor uses. See
-[Install](docs/install.md) and [Set up your editor](docs/editor-setup.md).
+**Linux** (Debian, Ubuntu):
+
+```console
+sudo apt install pipx
+pipx ensurepath
+```
+
+**Windows** (PowerShell, with Python from [python.org](https://www.python.org/downloads/)):
+
+```console
+py -m pip install --user pipx
+py -m pipx ensurepath
+```
+
+Then **open a new terminal** (so the PATH change applies) and install the CLI:
+
+```console
+pipx install datafitch-cli
+datafitch --version          # datafitch-cli 0.1.1 (plugin rules v1)
+```
+
+Upgrade later with `pipx upgrade datafitch-cli`. To install into a virtual environment instead (for
+editor completions), see [Install](docs/install.md) and [Set up your editor](docs/editor-setup.md).
+
+### After you install
+
+Create your first plugin and run its tests. Nothing here needs a login:
+
+```console
+mkdir -p ~/plugins && cd ~/plugins
+datafitch plugin templates                                        # the starting points
+datafitch plugin init my-first --id acme.my-first --template row-transform
+cd my-first
+datafitch plugin test                                             # ends with: All checks passed.
+code .                                                            # or open the folder in any editor
+```
+
+Replace `acme` with your publisher name (your company or team), and `my-first` with what the plugin
+does. Then change `plugin.yaml`, `src/main.py` and the test cases under `tests/fixtures/`, and run
+`datafitch plugin test` after each change. `datafitch --help` shows these steps too, and the
+[walkthrough](docs/walkthrough.md) goes through them in detail.
+
+When the plugin is ready, send it to DataFitch:
+
+```console
+datafitch login               # your DataFitch address, and an API key from Settings > API Keys
+datafitch plugin push         # saved as a draft; the server runs every check again
+datafitch plugin publish      # pipelines can use this version now
+```
 
 ## The workflow
 
@@ -166,6 +216,7 @@ from your CI's secret store. See [API keys and logging in](docs/authentication.m
 | [currency-convert](examples/currency-convert) | Two inputs, a pipeline variable as a fallback, warn or fail on bad data |
 | [weather-enrich](examples/weather-enrich) | Calling an HTTPS API through `ctx.http`, a second module, offline tests |
 | [group-summary](examples/group-summary) | An output with its own fixed columns, a yes/no setting |
+| [invoice-checks](examples/invoice-checks) | **A plugin in several files**: a package of classes, modules importing each other |
 
 Every example passes its tests and the publishing checks in CI. See [examples/](examples).
 
