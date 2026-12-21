@@ -1,0 +1,257 @@
+"""
+Runs a plugin on CSV inputs, the way the DataFitch server runs a test case.
+
+The server does not import a plugin: it writes one Python script that defines the SDK and the
+plugin's modules in memory, reads each input with ``pandas.read_csv``, builds ``ctx``, checks the
+declared inputs and columns, calls the entry function, and writes the first 200 rows as JSON. This
+module writes that same script (a port of the server's plugin harness and capsule test runner) and
+runs it in a child Python, in an empty temporary folder. Keeping the script identical is what makes
+"passes locally" mean "passes on the server".
+
+Two kinds of run:
+
+- a **test run** (``datafitch plugin test``): exactly what the server does, including
+  ``ctx.test_run`` being True, no variables and settings taken from the test case as written;
+- a **local run** (``datafitch plugin run``): the same script, with ``ctx.test_run`` False, pipeline
+  variables from a file you pass, and secrets from environment variables, so you can try a plugin
+  against a real API from your machine.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from importlib import resources
+
+from . import rules
+
+SCHEMA_MARKER = "__DF_PLUGIN_SCHEMA__"
+
+
+class RunResult(object):
+    """What one run produced. Mirrors the server's capsule test result."""
+
+    def __init__(self, success, error=None, logs=None, columns=None, rows=None, total_rows=0, no_result=False):
+        self.success = success
+        self.error = error
+        self.logs = logs or []
+        self.columns = columns
+        self.rows = rows
+        self.total_rows = total_rows
+        self.no_result = no_result
+
+
+def literal(text):
+    """A Python string literal. JSON's string syntax is a subset of Python's."""
+    return json.dumps("" if text is None else text)
+
+
+def with_defaults(manifest, settings):
+    """The settings with every declared default filled in where the setting is unset or empty."""
+    merged = {}
+    for f in manifest.get("config") or []:
+        if isinstance(f, dict) and f.get("key") is not None and f.get("default") is not None:
+            merged[f["key"]] = f["default"]
+    for k, v in (settings or {}).items():
+        if v is not None and v != "":
+            merged[k] = v
+    return merged
+
+
+def sdk_source():
+    return resources.files("datafitch_sdk").joinpath("__init__.py").read_text(encoding="utf-8")
+
+
+def prefix(manifest, files):
+    """Loads the SDK and the plugin's modules in memory, then finds the entry function."""
+    out = [
+        "import sys as _df_sys",
+        "import types as _df_types",
+        "",
+        "def _df_module(_df_name, _df_path, _df_source):",
+        "    _df_mod = _df_types.ModuleType(_df_name)",
+        "    _df_mod.__file__ = _df_path",
+        "    _df_sys.modules[_df_name] = _df_mod",
+        "    exec(compile(_df_source, _df_path, 'exec'), _df_mod.__dict__)",
+        "    return _df_mod",
+        "",
+        "_df_sdk = _df_module('datafitch_sdk', 'datafitch_sdk.py', %s)" % literal(sdk_source()),
+    ]
+    entry = rules.entry_file(manifest)
+    # Helper modules first, so the entry file's `import util` finds them; by file name, as the
+    # linter resolves them.
+    for path, source in (files or {}).items():
+        if path.endswith(".py") and path != entry:
+            name = path.rsplit("/", 1)[-1][: -len(".py")]
+            out.append("_df_module(%s, %s, %s)" % (literal(name), literal(path), literal(source)))
+    out.append("_df_entry_module = _df_module('_df_plugin_entry', %s, %s)" % (literal(entry), literal((files or {}).get(entry) or "")))
+    out.append("_df_entry = getattr(_df_entry_module, %s, None)" % literal(rules.entry_function(manifest)))
+    out.append("if _df_entry is None:")
+    out.append("    raise RuntimeError(%s)" % literal("%s does not define %s(inputs, config, ctx)" % (entry, rules.entry_function(manifest))))
+    return "\n".join(out) + "\n"
+
+
+def body(manifest, settings, report_schema):
+    """Builds ctx, checks the declared inputs and columns, calls the plugin, checks it returned a DataFrame."""
+    permissions = manifest.get("permissions") or {}
+    spec = {
+        "pluginId": manifest.get("id"),
+        "version": manifest.get("version"),
+        "network": list(permissions.get("network") or []),
+        "secretKeys": [f["key"] for f in manifest.get("config") or [] if isinstance(f, dict) and f.get("type") == "secret"],
+    }
+    required = {}
+    required_inputs = []
+    for spec_in in manifest.get("inputs") or []:
+        if not isinstance(spec_in, dict) or spec_in.get("alias") is None:
+            continue
+        required[spec_in["alias"]] = [c["name"] for c in spec_in.get("requiredColumns") or [] if isinstance(c, dict) and c.get("name")]
+        if spec_in.get("required") is not False:
+            required_inputs.append(spec_in["alias"])
+    fn = rules.entry_function(manifest)
+    out = [
+        "config = json.loads(%s)" % literal(json.dumps(settings)),
+        "_df_spec = json.loads(%s)" % literal(json.dumps(spec)),
+        "ctx = _df_sdk._make_context(executionContext, _df_spec, config)",
+        "for _df_alias in json.loads(%s):" % literal(json.dumps(required_inputs)),
+        "    if _df_alias not in inputs:",
+        "        raise _df_sdk.PluginError('No input is connected for %r. Map it in the block\\'s Inputs.' % _df_alias)",
+        "for _df_alias, _df_cols in json.loads(%s).items():" % literal(json.dumps(required)),
+        "    if _df_alias in inputs:",
+        "        _df_have = {str(c).lower() for c in inputs[_df_alias].columns}",
+        "        _df_missing = [c for c in _df_cols if c.lower() not in _df_have]",
+        "        if _df_missing:",
+        "            raise _df_sdk.PluginError('Input %r is missing required column(s): %s' % (_df_alias, ', '.join(_df_missing)))",
+        "result = _df_entry(inputs, config, ctx)",
+        "if not isinstance(result, pd.DataFrame):",
+        "    raise TypeError(%s + type(result).__name__)" % literal(fn + "() must return a pandas DataFrame, not "),
+    ]
+    if report_schema:
+        out.append("print(%s + json.dumps({str(_c): str(_t) for _c, _t in result.dtypes.items()}), flush=True)" % literal(SCHEMA_MARKER))
+    return "\n".join(out) + "\n"
+
+
+def context_preamble(execution_context):
+    """Puts executionContext and executionBlock in the script's scope, readable by attribute or key."""
+    context = {"executionContext": execution_context, "executionBlock": {"testRun": bool(execution_context.get("testRun"))}}
+    return "\n".join([
+        "class _CapsuleContext(dict):",
+        "    \"\"\"The pipeline's values, by attribute or by key.\"\"\"",
+        "    def __getattr__(self, name):",
+        "        try:",
+        "            return self[name]",
+        "        except KeyError:",
+        "            raise AttributeError(name) from None",
+        "",
+        "def _capsule_wrap(value):",
+        "    if isinstance(value, dict):",
+        "        return _CapsuleContext({k: _capsule_wrap(v) for k, v in value.items()})",
+        "    if isinstance(value, list):",
+        "        return [_capsule_wrap(v) for v in value]",
+        "    return value",
+        "",
+        "_capsule_context = json.loads(%s)" % literal(json.dumps(context)),
+        "executionContext = _capsule_wrap(_capsule_context[\"executionContext\"])",
+        "executionBlock = _capsule_wrap(_capsule_context[\"executionBlock\"])",
+        "",
+    ]) + "\n"
+
+
+def script(manifest, files, settings, input_paths, output_path, execution_context, report_schema, full_output_path=None):
+    """The whole script, in the order the server writes it."""
+    parts = [
+        "import pandas as pd\nimport json\nimport os\n\n",
+        prefix(manifest, files) + "\n\n",
+        context_preamble(execution_context),
+        "inputs = {}\n",
+    ]
+    for alias, path in input_paths.items():
+        parts.append("inputs[%s] = pd.read_csv(%s)\n" % (json.dumps(alias), literal(path)))
+    parts.append("\nresult = None\n\n")
+    parts.append("# --- user code ---\n")
+    parts.append(body(manifest, with_defaults(manifest, settings), report_schema))
+    parts.append("# --- end user code ---\n\n")
+    parts.append("\n".join([
+        "if result is not None:",
+        "    import math",
+        "    def _safe(v):",
+        "        if v is None:",
+        "            return None",
+        "        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):",
+        "            return None",
+        "        if hasattr(v, 'item'):",
+        "            v = v.item()",
+        "            if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):",
+        "                return None",
+        "        return v",
+        "    preview = result.head(200)",
+        "    output = {",
+        "        \"columns\": list(preview.columns),",
+        "        \"rows\": [[_safe(v) for v in row] for row in preview.values.tolist()],",
+        "        \"totalRows\": len(result)",
+        "    }",
+        "    with open(%s, \"w\") as _f:" % literal(output_path),
+        "        json.dump(output, _f, default=str)",
+    ]) + "\n")
+    if full_output_path:
+        # Local runs only: the whole result as CSV, for a closer look than the 200-row preview.
+        parts.append("if result is not None:\n    result.to_csv(%s, index=False)\n" % literal(full_output_path))
+    return "".join(parts)
+
+
+def run(manifest, files, settings, inputs_csv, execution_context=None, report_schema=False,
+        python=None, timeout=None, full_output_path=None):
+    """
+    Runs the plugin once.
+
+    :param inputs_csv: alias -> CSV text with a header row.
+    :param execution_context: what the server would pass about the run. Defaults to a test run.
+    :param python: the interpreter to run in; it needs pandas. Defaults to the one running the CLI.
+    """
+    execution_context = execution_context if execution_context is not None else {"testRun": True}
+    work = tempfile.mkdtemp(prefix="datafitch_run_")
+    try:
+        input_paths = {}
+        for alias, text in (inputs_csv or {}).items():
+            safe = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in alias)
+            path = os.path.join(work, "input_%s.csv" % safe)
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(text or "")
+            input_paths[alias] = path
+        output_path = os.path.join(work, "output.json")
+        script_path = os.path.join(work, "capsule_test.py")
+        with open(script_path, "w", encoding="utf-8") as f:
+            f.write(script(manifest, files, settings, input_paths, output_path, execution_context, report_schema, full_output_path))
+        limit = timeout or rules.RUN_TIMEOUT_SECONDS
+        try:
+            done = subprocess.run(
+                [python or sys.executable, script_path],
+                cwd=work,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=limit,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as e:
+            text = (e.output or b"").decode("utf-8", "replace")
+            return RunResult(False, error="Test timed out after %d seconds" % limit, logs=[text])
+        except OSError as e:
+            return RunResult(False, error="Could not start Python (%s): %s" % (python or sys.executable, e))
+        text = done.stdout.decode("utf-8", "replace")
+        if done.returncode != 0:
+            return RunResult(False, error="Execution failed (exit %d)" % done.returncode, logs=[text.strip()])
+        if not os.path.exists(output_path):
+            return RunResult(True, logs=[text.strip()] if text.strip() else [], no_result=True)
+        with open(output_path, encoding="utf-8") as f:
+            output = json.load(f)
+        rows = output.get("rows") or []
+        return RunResult(
+            True,
+            logs=[text.strip()] if text.strip() else [],
+            columns=[str(c) for c in output.get("columns") or []],
+            rows=rows,
+            total_rows=int(output.get("totalRows", len(rows))),
+        )
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

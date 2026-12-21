@@ -1,0 +1,6 @@
+customer_id,status,updated_at
+1,new,2024-09-30
+2,new,2024-10-01
+1,active,2024-10-02
+2,closed,2024-09-29
+3,new,2024-10-05

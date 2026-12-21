@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=.datafitch/plugin.schema.json
+apiVersion: datafitch.io/plugin/v1
+id: example.currency-convert
+name: Currency convert
+version: 1.0.0
+description: Converts amounts to one currency using a table of rates from a second input.
+category: enrich
+tags: [currency, finance, join]
+runtime: python3.11
+entrypoint: src/main.py:run
+inputs:
+- alias: rows
+  required: true
+  requiredColumns:
+  - name: amount
+    type: DECIMAL
+  - name: currency
+    type: STRING
+    description: ISO code, e.g. EUR.
+- alias: rates
+  required: true
+  requiredColumns:
+  - name: currency
+    type: STRING
+  - name: rate
+    type: DECIMAL
+    description: How many units of the target currency one unit of this currency buys.
+config:
+- key: target
+  label: Target currency
+  type: string
+  description: Leave empty to use the pipeline variable "Reporting currency", or USD if there is none.
+- key: onMissingRate
+  label: When a rate is missing
+  type: enum
+  options: [blank, fail]
+  default: blank
+  description: "blank: leave amount_converted empty and log a warning. fail: stop the run."
+- key: decimals
+  label: Decimal places
+  type: number
+  default: 2
+outputs:
+  mode: single
+  schema:
+    passthrough: rows
+    add:
+    - name: amount_converted
+      type: DECIMAL
+    - name: target_currency
+      type: STRING
+permissions:
+  network: []
+  connectors: none
+  secrets: none

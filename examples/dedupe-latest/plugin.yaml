@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=.datafitch/plugin.schema.json
+apiVersion: datafitch.io/plugin/v1
+id: example.dedupe-latest
+name: Keep latest per key
+version: 1.0.0
+description: Keeps one row per key, the latest (or earliest) by a date or number column.
+category: quality
+tags: [deduplicate, cdc]
+runtime: python3.11
+entrypoint: src/main.py:run
+inputs:
+- alias: rows
+  required: true
+  requiredColumns: []
+config:
+- key: keys
+  label: Key columns
+  type: columns
+  input: rows
+  required: true
+  description: Rows with the same values in these columns are duplicates.
+- key: orderBy
+  label: Order by
+  type: columns
+  input: rows
+  required: true
+  description: The date, timestamp or number that says which duplicate is newest. Pick one.
+- key: keep
+  label: Keep
+  type: enum
+  options: [latest, earliest]
+  default: latest
+outputs:
+  mode: single
+  schema:
+    passthrough: rows
+    add: []
+permissions:
+  network: []
+  connectors: none
+  secrets: none

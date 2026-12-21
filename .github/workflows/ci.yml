@@ -1,0 +1,94 @@
+# Every push and pull request: tests on each supported Python and OS, lint, and the checks that
+# keep this public repository free of secrets and private details.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only token: nothing in CI writes to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python: "3.12"
+          - os: windows-latest
+            python: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m ruff check .
+      - run: python -m pytest
+
+  public-checks:
+    name: No secrets or private details
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the whole history: a secret removed in a later commit is still published
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Private details (scripts/check_public.py)
+        env:
+          # Internal names that must not appear, kept out of the repository (see CONTRIBUTING.md).
+          PUBLIC_DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
+        run: |
+          if [ -n "$PUBLIC_DENYLIST" ]; then
+            printf '%s\n' "$PUBLIC_DENYLIST" > "$RUNNER_TEMP/denylist"
+            export PUBLIC_DENYLIST_FILE="$RUNNER_TEMP/denylist"
+          fi
+          python scripts/check_public.py
+      - name: Secrets in the whole history (gitleaks)
+        run: |
+          # safe.directory: without it git refuses the checkout (owned by another user) and
+          # gitleaks scans only part of the history, while still reporting success.
+          docker run --rm --entrypoint sh -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.21.2 -c \
+            'git config --global --add safe.directory /repo && gitleaks git /repo --config /repo/.gitleaks.toml --redact --verbose'
+
+  package:
+    name: Build and inspect the package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - name: Only the expected files are in the wheel
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          wheel = glob.glob("dist/*.whl")[0]
+          names = zipfile.ZipFile(wheel).namelist()
+          unexpected = [n for n in names if not n.startswith(("datafitch_cli/", "datafitch_sdk/", "datafitch_cli-"))]
+          assert not unexpected, unexpected
+          print("\n".join(names))
+          PY

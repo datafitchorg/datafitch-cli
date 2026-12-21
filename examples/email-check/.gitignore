@@ -1,0 +1,12 @@
+# Local state from the datafitch CLI (server ids, last sync). Not secret, but machine-specific.
+.datafitch/
+# Secrets for local runs. Never commit these.
+.env
+*.env
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+# Output of `datafitch plugin run --output`
+out/

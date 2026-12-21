@@ -1,0 +1,5 @@
+group_name,row_count,total,average
+EU / online,1,50,50
+EU / retail,2,100,100
+US / online,2,100,50
+(all),5,250,62.5

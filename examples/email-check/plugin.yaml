@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=.datafitch/plugin.schema.json
+apiVersion: datafitch.io/plugin/v1
+id: example.email-check
+name: Email check
+version: 1.0.0
+description: Marks each row whose e-mail address is malformed, or drops those rows.
+category: quality
+tags: [email, validation]
+runtime: python3.11
+entrypoint: src/main.py:run
+inputs:
+- alias: rows
+  required: true
+  requiredColumns: []
+config:
+- key: column
+  label: E-mail column
+  type: columns
+  input: rows
+  required: true
+  description: The column holding the e-mail addresses. Pick one.
+- key: onInvalid
+  label: Rows with a bad address
+  type: enum
+  options: [flag, drop]
+  default: flag
+  description: "flag: keep every row and mark it in valid_email. drop: remove the bad rows."
+outputs:
+  mode: single
+  schema:
+    passthrough: rows
+    add:
+    - name: valid_email
+      type: BOOLEAN
+      description: True when the address is shaped like ana@example.com.
+permissions:
+  network: []
+  connectors: none
+  secrets: none

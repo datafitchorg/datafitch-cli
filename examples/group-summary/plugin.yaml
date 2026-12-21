@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=.datafitch/plugin.schema.json
+apiVersion: datafitch.io/plugin/v1
+id: example.group-summary
+name: Group summary
+version: 1.0.0
+description: One row per group, with the count, total and average of a number column.
+category: transform
+tags: [aggregate, summary]
+runtime: python3.11
+entrypoint: src/main.py:run
+inputs:
+- alias: rows
+  required: true
+  requiredColumns: []
+config:
+- key: groupBy
+  label: Group by
+  type: columns
+  input: rows
+  required: true
+  description: One or more columns. Their values, joined with " / ", become the group name.
+- key: value
+  label: Value column
+  type: columns
+  input: rows
+  required: true
+  description: The number column to add up. Pick one.
+- key: includeTotal
+  label: Add a grand total row
+  type: boolean
+  default: false
+outputs:
+  mode: single
+  schema:
+    columns:
+    - name: group_name
+      type: STRING
+    - name: row_count
+      type: LONG
+    - name: total
+      type: DECIMAL
+    - name: average
+      type: DECIMAL
+permissions:
+  network: []
+  connectors: none
+  secrets: none

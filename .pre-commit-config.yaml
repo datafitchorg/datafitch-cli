@@ -1,0 +1,28 @@
+# pre-commit install   (once per clone; then these run on every commit)
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=200"]
+      - id: detect-private-key
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+        exclude: ^src/datafitch_sdk/__init__\.py$|^src/datafitch_cli/(lint_plugin\.py|plugin\.schema\.json)$
+      - id: trailing-whitespace
+        exclude: ^src/datafitch_sdk/__init__\.py$|^src/datafitch_cli/(lint_plugin\.py|plugin\.schema\.json)$
+  - repo: local
+    hooks:
+      - id: check-public
+        name: no private details (scripts/check_public.py)
+        entry: python scripts/check_public.py
+        language: system
+        pass_filenames: true

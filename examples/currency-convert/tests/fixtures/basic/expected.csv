@@ -1,0 +1,4 @@
+invoice,amount,currency,amount_converted,target_currency
+A-1,100,EUR,108.12,USD
+A-2,250.5,gbp,317.96,USD
+A-3,40,USD,40,USD

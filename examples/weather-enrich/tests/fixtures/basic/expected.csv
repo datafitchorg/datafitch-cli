@@ -1,0 +1,5 @@
+store,latitude,longitude,date,temp_max_c,temp_min_c,precipitation_mm
+Berlin,52.52,13.41,2024-06-02,13.5,5.5,1.5
+Berlin,52.52,13.41,2024-06-01,12.5,4.5,0
+Lisbon,38.72,-9.14,2024-06-01,17.1,9.1,0
+Nowhere,,,2024-06-01,,,

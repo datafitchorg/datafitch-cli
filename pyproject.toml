@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "datafitch-cli"
+version = "0.1.0"
+description = "Write, test and publish DataFitch plugins from your own editor."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "DataFitch" }]
+keywords = ["datafitch", "data pipelines", "plugins", "pandas", "etl"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Database",
+    "Topic :: Software Development :: Build Tools",
+]
+# Kept deliberately short: every dependency is code that runs on your machine with your API key
+# nearby. HTTP is the standard library's urllib, not a third-party client.
+dependencies = [
+    "pandas>=1.5",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7",
+    "ruff>=0.6",
+    "build>=1.0",
+    "twine>=5.0",
+]
+
+[project.scripts]
+datafitch = "datafitch_cli.cli:main"
+
+[project.urls]
+Documentation = "https://docs.datafitch.io/docs/custom-plugins/local-development"
+Source = "https://github.com/datafitchorg/datafitch-cli"
+Changelog = "https://github.com/datafitchorg/datafitch-cli/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+datafitch_sdk = ["py.typed", "*.pyi"]
+datafitch_cli = ["rules.json", "plugin.schema.json", "lint_plugin.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 160
+target-version = "py39"
+src = ["src", "tests", "scripts"]
+# Verbatim copies of the platform's own files: kept byte-for-byte, never reformatted.
+extend-exclude = ["src/datafitch_sdk/__init__.py", "src/datafitch_cli/lint_plugin.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S", "UP", "I"]
+ignore = [
+    "S603",  # subprocess with a list of arguments, never a shell: that is how plugins are run
+    "S404",  # importing subprocess
+    "UP008", "UP004", "UP031", "UP032",  # keep the codebase readable on 3.9 the way it is written
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "S108"]
+# Plugin code groups the SDK with pandas, as plugin authors write it.
+"examples/*/src/*" = ["I001"]

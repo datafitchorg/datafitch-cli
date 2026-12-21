@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=.datafitch/plugin.schema.json
+apiVersion: datafitch.io/plugin/v1
+id: example.weather-enrich
+name: Daily weather
+version: 1.0.0
+description: Adds the day's temperature and rainfall for each place and date, from the Open-Meteo archive.
+category: enrich
+tags: [weather, api, open-meteo]
+runtime: python3.11
+entrypoint: src/main.py:run
+inputs:
+- alias: rows
+  required: true
+  requiredColumns:
+  - name: latitude
+    type: DECIMAL
+  - name: longitude
+    type: DECIMAL
+  - name: date
+    type: DATE
+config:
+- key: maxPlaces
+  label: Most places per run
+  type: number
+  default: 50
+  description: The block makes one API call per place. Stop the run if the input has more.
+outputs:
+  mode: single
+  schema:
+    passthrough: rows
+    add:
+    - name: temp_max_c
+      type: DECIMAL
+    - name: temp_min_c
+      type: DECIMAL
+    - name: precipitation_mm
+      type: DECIMAL
+permissions:
+  network: [archive-api.open-meteo.com]
+  connectors: none
+  secrets: none

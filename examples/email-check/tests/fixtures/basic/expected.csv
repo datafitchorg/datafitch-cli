@@ -1,0 +1,6 @@
+id,email,valid_email
+1,ana@example.com,true
+2,ben@example,false
+3,,false
+4,  cy@example.org  ,true
+5,dee.example.com,false

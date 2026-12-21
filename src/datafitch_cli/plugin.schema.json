@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://datafitch.io/schemas/plugin/v1.json",
+  "title": "DataFitch plugin manifest (plugin.yaml), v1",
+  "type": "object",
+  "required": ["apiVersion", "id", "name", "version", "description", "category", "runtime", "entrypoint", "inputs", "outputs"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": { "const": "datafitch.io/plugin/v1" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,38}\\.[a-z][a-z0-9-]{1,58}$",
+      "description": "<publisher>.<name>. Globally unique, never reused."
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d{0,5})\\.(0|[1-9]\\d{0,5})\\.(0|[1-9]\\d{0,5})(-[0-9A-Za-z]+(\\.[0-9A-Za-z]+)*)?$"
+    },
+    "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "category": { "enum": ["transform", "enrich", "quality", "ml", "file", "integration", "utility"] },
+    "tags": { "type": "array", "items": { "type": "string" }, "maxItems": 10 },
+    "icon": { "type": "string" },
+    "runtime": { "enum": ["python3.11"] },
+    "entrypoint": { "type": "string", "pattern": "^[A-Za-z0-9._/-]+\\.py:[A-Za-z_][A-Za-z0-9_]*$", "default": "src/main.py:run" },
+    "platform": { "type": "string" },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["alias"],
+        "additionalProperties": false,
+        "properties": {
+          "alias": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" },
+          "required": { "type": "boolean", "default": true },
+          "description": { "type": "string" },
+          "requiredColumns": { "type": "array", "items": { "$ref": "#/$defs/column" } }
+        }
+      }
+    },
+    "config": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "required": ["key", "label", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,62}$" },
+          "label": { "type": "string", "minLength": 1 },
+          "type": { "enum": ["string", "text", "number", "boolean", "enum", "date", "columns", "connector", "secret", "code", "json"] },
+          "description": { "type": "string" },
+          "required": { "type": "boolean", "default": false },
+          "default": {},
+          "options": { "type": "array", "items": { "type": "string" } },
+          "input": { "type": "string", "description": "For type columns: the input alias whose columns are offered." },
+          "multiple": { "type": "boolean" },
+          "connectorTypes": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["schema"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["single"], "default": "single" },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "passthrough": { "type": "string", "description": "Keep every column of this input, then add 'add'." },
+            "add": { "type": "array", "items": { "$ref": "#/$defs/column" } },
+            "columns": { "type": "array", "items": { "$ref": "#/$defs/column" }, "description": "Without passthrough: exactly these columns." }
+          }
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "network": { "type": "array", "items": { "type": "string", "format": "hostname" } },
+        "connectors": { "enum": ["none", "config"], "default": "none" },
+        "secrets": { "enum": ["none", "config"], "default": "none" }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "memoryMb": { "type": "integer", "minimum": 128, "maximum": 8192 },
+        "timeoutSec": { "type": "integer", "minimum": 1, "maximum": 900 },
+        "maxRows": { "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "column": {
+      "type": "object",
+      "required": ["name", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": { "enum": ["STRING", "INTEGER", "LONG", "DECIMAL", "BOOLEAN", "DATE", "TIMESTAMP"] },
+        "description": { "type": "string" }
+      }
+    }
+  }
+}
