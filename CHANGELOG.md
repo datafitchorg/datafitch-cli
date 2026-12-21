@@ -3,6 +3,15 @@
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com),
 and versions follow [Semantic Versioning](https://semver.org).
 
+## 0.1.1
+
+- Plugins can span several files: modules under `src/` import each other in any order, and folders
+  are packages (`from pricing.rules import Rule`, relative imports). A module named like a library
+  it would hide (`pandas.py`) is refused. Needs a DataFitch server with the same change.
+- A new example, `invoice-checks`: check classes in a package.
+- `datafitch --help` and `datafitch plugin --help` show how to get started; `init` says what to do next.
+- Install instructions for each platform, and what to run after installing.
+
 ## 0.1.0
 
 First release.

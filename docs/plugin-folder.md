@@ -8,7 +8,7 @@ my-plugin/
 ├── plugin.yaml                       the manifest
 ├── src/
 │   ├── main.py                       the entry point: run(inputs, config, ctx)
-│   └── helpers.py                    optional: more modules, imported as `import helpers`
+│   └── helpers.py                    optional: more modules and packages (see below)
 ├── README.md                         what users read about the block
 ├── CHANGELOG.md                      one "## <version>" section per version
 ├── requirements.txt                  optional: pins of packages the runtime provides
@@ -47,6 +47,35 @@ Plugins may import only pandas, numpy, scipy, scikit-learn, python-dateutil, pyt
 the computation-only parts of the standard library. Anything that reaches the host machine (files,
 processes, sockets, `os`, `sys`) is refused by the checks. The network is reached through `ctx.http`,
 and only the hosts listed under `permissions.network`.
+
+## More than one file
+
+Put more modules under `src/` and import them by their path from `src/`. Folders are packages, with
+or without an `__init__.py`, and modules inside a package can use relative imports:
+
+```
+src/
+├── main.py              from checks import checks_for
+│                        from report import IssueReport
+├── report.py            from checks.base import Check
+└── checks/
+    ├── __init__.py      from .base import Check
+    ├── base.py          class Check(ABC): ...
+    └── amounts.py       from .base import Check
+                         class AmountLimit(Check): ...
+```
+
+- **Any order.** A module is loaded the first time it is imported, so modules can import each other
+  regardless of file names.
+- **Names come from paths.** `src/report.py` is `report`, `src/checks/base.py` is `checks.base`. A
+  file whose name is not a valid Python name (`my-helper.py`) cannot be imported: use `my_helper.py`.
+- **No clashes with libraries.** A module named like one plugins may import (`pandas.py`,
+  `json.py`, `datafitch_sdk.py`) is refused, because it would hide the real one.
+- **The entry file is not a module.** Other files cannot `import main`. Put what they share in its
+  own module.
+- Classes, dataclasses and abstract base classes (`abc`) all work as in any Python project.
+
+The complete example is [examples/invoice-checks](../examples/invoice-checks).
 
 ## Test cases
 

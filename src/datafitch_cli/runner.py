@@ -18,6 +18,7 @@ Two kinds of run:
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,11 +64,44 @@ def sdk_source():
     return resources.files("datafitch_sdk").joinpath("__init__.py").read_text(encoding="utf-8")
 
 
+_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def plugin_modules(entry, files):
+    """{module name: (path, source, is_package)} of the plugin's importable modules.
+
+    A file's name is its path from the entry file's folder: with the entry in src/, src/money.py is
+    `money`, src/pricing/rules.py is `pricing.rules`, and src/pricing/ (with or without an
+    __init__.py) is the package `pricing`. A .py file outside that folder is importable by its file
+    name alone; the entry file is not importable. A port of the server's
+    PluginHarness.pluginModules, which the linter's plugin_modules matches too.
+    """
+    entry_dir = entry[: entry.rfind("/") + 1] if entry and "/" in entry else ""
+    modules = {}
+    for path in sorted(files or {}):
+        if not path.endswith(".py") or path == entry:
+            continue
+        rel = path[len(entry_dir):] if path.startswith(entry_dir) else path.rsplit("/", 1)[-1]
+        parts = rel[: -len(".py")].split("/")
+        is_package = parts[-1] == "__init__"
+        if is_package:
+            parts = parts[:-1]
+        if not parts or not all(_IDENTIFIER.match(p) for p in parts):
+            continue  # not importable by any name: src/__init__.py, my-file.py
+        modules[".".join(parts)] = (path, files[path] or "", is_package)
+        for i in range(1, len(parts)):
+            parent = ".".join(parts[:i])
+            modules.setdefault(parent, (entry_dir + parent.replace(".", "/") + "/", "", True))
+    return dict(sorted(modules.items()))
+
+
 def prefix(manifest, files):
-    """Loads the SDK and the plugin's modules in memory, then finds the entry function."""
+    """Loads the SDK, makes the plugin's modules importable from memory, then finds the entry function."""
     out = [
         "import sys as _df_sys",
         "import types as _df_types",
+        "import importlib.abc as _df_abc",
+        "import importlib.util as _df_iu",
         "",
         "def _df_module(_df_name, _df_path, _df_source):",
         "    _df_mod = _df_types.ModuleType(_df_name)",
@@ -76,15 +110,29 @@ def prefix(manifest, files):
         "    exec(compile(_df_source, _df_path, 'exec'), _df_mod.__dict__)",
         "    return _df_mod",
         "",
+        # The plugin's own modules are compiled from memory when first imported, so they can import
+        # each other in any order, and folders are packages (relative imports included).
+        "class _DfPluginModules(_df_abc.MetaPathFinder, _df_abc.Loader):",
+        "    def __init__(self, modules):",
+        "        self.modules = modules",
+        "    def find_spec(self, name, path=None, target=None):",
+        "        found = self.modules.get(name)",
+        "        return None if found is None else _df_iu.spec_from_loader(name, self, origin=found[0], is_package=found[2])",
+        "    def create_module(self, spec):",
+        "        return None",
+        "    def exec_module(self, module):",
+        "        path, source, _ = self.modules[module.__name__]",
+        "        module.__file__ = path",
+        "        exec(compile(source, path, 'exec'), module.__dict__)",
+        "",
         "_df_sdk = _df_module('datafitch_sdk', 'datafitch_sdk.py', %s)" % literal(sdk_source()),
     ]
     entry = rules.entry_file(manifest)
-    # Helper modules first, so the entry file's `import util` finds them; by file name, as the
-    # linter resolves them.
-    for path, source in (files or {}).items():
-        if path.endswith(".py") and path != entry:
-            name = path.rsplit("/", 1)[-1][: -len(".py")]
-            out.append("_df_module(%s, %s, %s)" % (literal(name), literal(path), literal(source)))
+    table = ",".join(
+        "\n    %s: (%s, %s, %s)" % (literal(name), literal(path), literal(source), "True" if is_package else "False")
+        for name, (path, source, is_package) in plugin_modules(entry, files).items()
+    )
+    out.append("_df_sys.meta_path.insert(0, _DfPluginModules({%s}))" % table)
     out.append("_df_entry_module = _df_module('_df_plugin_entry', %s, %s)" % (literal(entry), literal((files or {}).get(entry) or "")))
     out.append("_df_entry = getattr(_df_entry_module, %s, None)" % literal(rules.entry_function(manifest)))
     out.append("if _df_entry is None:")

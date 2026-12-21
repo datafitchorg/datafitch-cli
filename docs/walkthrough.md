@@ -17,7 +17,9 @@ $ datafitch plugin init email-check --id acme.email-check --name "Email check"
 Created email-check from the 'blank' template.
 Next:
   cd email-check
-  datafitch plugin test
+  datafitch plugin test                 run its checks and test cases (they pass)
+  then edit plugin.yaml, src/main.py and tests/fixtures/, and test again
+Walkthrough: https://github.com/datafitchorg/datafitch-cli/blob/main/docs/walkthrough.md
 $ cd email-check
 ```
 
@@ -293,7 +295,8 @@ Published:   v1.0.0
 
 ## Where next
 
-- [examples/](../examples): five complete plugins, each showing different features
+- [examples/](../examples): six complete plugins, each showing different features
+- [Split a plugin across files](plugin-folder.md#more-than-one-file): modules, packages and classes
 - [The plugin folder](plugin-folder.md): every file, and how test cases are compared
 - [Commands](commands.md): every option
 - [Keep plugins in CI](authentication.md#continuous-integration): test on every pull request, push

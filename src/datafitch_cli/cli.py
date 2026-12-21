@@ -287,7 +287,11 @@ def cmd_init(args, out):
     draft = templates.TEMPLATES[args.template][1](args.id, name)
     package.write(folder, draft)
     out.ok("Created %s from the '%s' template." % (args.dir, args.template))
-    print("Next:\n  cd %s\n  datafitch plugin test" % args.dir)
+    print("Next:")
+    print("  cd %s" % args.dir)
+    print("  datafitch plugin test                 run its checks and test cases (they pass)")
+    print("  then edit plugin.yaml, src/main.py and tests/fixtures/, and test again")
+    print("Walkthrough: https://github.com/datafitchorg/datafitch-cli/blob/main/docs/walkthrough.md")
     return OK
 
 
@@ -651,6 +655,47 @@ def cmd_versions(args, out):
 
 # --------------------------------------------------------------------- parser
 
+DOCS = "https://github.com/datafitchorg/datafitch-cli#documentation"
+
+GET_STARTED = """\
+get started (no login needed):
+  datafitch plugin templates                     list the starting points
+  datafitch plugin init my-plugin --id acme.my-plugin --template row-transform
+  cd my-plugin
+  datafitch plugin test                          run every check and test case
+  datafitch plugin run --input rows=data.csv     try it on your own data
+
+send it to DataFitch (needs an API key from Settings > API Keys):
+  datafitch login
+  datafitch plugin push                          save as a draft; the server runs the checks
+  datafitch plugin publish                       release the version in plugin.yaml
+
+more help:
+  datafitch plugin <command> -h                  every option of a command
+  walkthrough   https://github.com/datafitchorg/datafitch-cli/blob/main/docs/walkthrough.md
+  examples      https://github.com/datafitchorg/datafitch-cli/tree/main/examples
+  docs          %s
+
+upgrade:  pipx upgrade datafitch-cli     (or: python -m pip install -U datafitch-cli)
+""" % DOCS
+
+PLUGIN_HELP = """\
+a plugin folder:
+  plugin.yaml            inputs, settings and output columns
+  src/main.py            run(inputs, config, ctx) -> DataFrame
+  src/*.py, src/<pkg>/   more modules and packages: import them by their path from src/
+  tests/fixtures/<case>/ inputs/<alias>.csv, config.json, expected.csv, case.yaml
+  README.md, CHANGELOG.md
+
+typical loop:
+  datafitch plugin test          after every change
+  datafitch plugin bump minor    before the next version (patch, minor or major)
+  datafitch plugin push          then: datafitch plugin publish
+
+walkthrough: https://github.com/datafitchorg/datafitch-cli/blob/main/docs/walkthrough.md
+"""
+
+
 def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--profile", help="saved login to use (default: $DF_PROFILE or 'default')")
@@ -659,7 +704,8 @@ def build_parser():
     p = argparse.ArgumentParser(
         prog="datafitch",
         description="Write, test and publish DataFitch plugins from your own editor.",
-        epilog="Docs: https://docs.datafitch.io/docs/custom-plugins/local-development",
+        epilog=GET_STARTED,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("--version", action="version", version="datafitch-cli %s (plugin rules v%s)" % (__version__, rules.RULES_VERSION))
     sub = p.add_subparsers(dest="command", metavar="<command>")
@@ -674,7 +720,9 @@ def build_parser():
     s = sub.add_parser("profiles", parents=[common], help="list saved logins")
     s.set_defaults(fn=cmd_profiles)
 
-    plugin = sub.add_parser("plugin", help="work on a plugin (run `datafitch plugin -h`)")
+    plugin = sub.add_parser("plugin", help="work on a plugin (run `datafitch plugin -h`)",
+                            description="Create, test, run and publish a plugin.", epilog=PLUGIN_HELP,
+                            formatter_class=argparse.RawDescriptionHelpFormatter)
     ps = plugin.add_subparsers(dest="plugin_command", metavar="<plugin command>")
 
     s = ps.add_parser("templates", parents=[common], help="list the templates init can start from")
@@ -684,7 +732,7 @@ def build_parser():
     s.add_argument("dir", help="folder to create")
     s.add_argument("--id", required=True, help="<publisher>.<name>, e.g. acme.currency-normalize")
     s.add_argument("--name", help="display name (default: from the id)")
-    s.add_argument("--template", default="blank", help="blank, row-transform or enrich-api (default: blank)")
+    s.add_argument("--template", default="blank", help="blank, row-transform or enrich-api (default: blank); see `datafitch plugin templates`")
     s.set_defaults(fn=cmd_init)
 
     def local(parser):

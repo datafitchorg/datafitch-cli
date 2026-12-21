@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=.datafitch/plugin.schema.json
+apiVersion: datafitch.io/plugin/v1
+id: example.invoice-checks
+name: Invoice checks
+version: 1.0.0
+description: Runs a set of checks on each invoice and lists the problems it finds.
+category: quality
+tags: [invoices, validation, finance]
+runtime: python3.11
+entrypoint: src/main.py:run
+inputs:
+- alias: invoices
+  required: true
+  requiredColumns:
+  - name: invoice_id
+    type: STRING
+  - name: amount
+    type: DECIMAL
+  - name: currency
+    type: STRING
+  - name: issued_date
+    type: DATE
+  - name: due_date
+    type: DATE
+config:
+- key: maxAmount
+  label: Largest normal amount
+  type: number
+  default: 10000
+  description: Amounts above this are flagged for review.
+- key: currencies
+  label: Accepted currencies
+  type: string
+  default: USD,EUR,GBP
+  description: ISO codes, separated by commas.
+- key: onlyProblems
+  label: Only invoices with problems
+  type: boolean
+  default: false
+outputs:
+  mode: single
+  schema:
+    passthrough: invoices
+    add:
+    - name: issue_count
+      type: INTEGER
+    - name: issues
+      type: STRING
+      description: The problems found, separated by "; ". Empty when there are none.
+permissions:
+  network: []
+  connectors: none
+  secrets: none

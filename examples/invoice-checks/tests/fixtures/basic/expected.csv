@@ -1,0 +1,6 @@
+invoice_id,customer,amount,currency,issued_date,due_date,issue_count,issues
+INV-1,Acme Ltd,1200.50,USD,2024-03-01,2024-03-31,0,
+INV-2,Globex,25000,eur,2024-03-02,2024-04-01,1,amount is over 10000
+INV-3,Initech,-40,USD,2024-03-03,2024-02-01,2,amount is not positive; due before it was issued
+INV-4,Umbrella,300,JPY,2024-03-04,,2,currency 'JPY' is not accepted; a date is missing or unreadable
+INV-5,Hooli,abc,GBP,2024-03-05,2024-04-05,1,amount is missing or not a number

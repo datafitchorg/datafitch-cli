@@ -11,6 +11,7 @@ deliberately rather than by accident. Isolation comes from the plugin runner.
 """
 import ast
 import json
+import re
 import sys
 
 BANNED_CALLS = {
@@ -39,14 +40,51 @@ def finding(fid, status, message, file=None, line=None):
     return out
 
 
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def plugin_modules(entry_file, files):
+    """{module name: path} of the plugin's importable modules.
+
+    A file's name is its path from the entry file's folder: with the entry in src/, src/money.py is
+    `money`, src/pricing/rules.py is `pricing.rules`, and src/pricing/ is the package `pricing`.
+    A .py file outside that folder is importable by its file name alone. The platform's plugin
+    harness (PluginHarness.pluginModules) and the datafitch CLI resolve names the same way.
+    """
+    entry_dir = entry_file[: entry_file.rfind("/") + 1] if "/" in entry_file else ""
+    modules = {}
+    for path in sorted(files):
+        if not path.endswith(".py") or path == entry_file:
+            continue
+        rel = path[len(entry_dir):] if path.startswith(entry_dir) else path.rsplit("/", 1)[-1]
+        parts = rel[:-3].split("/")
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        if not parts or not all(IDENTIFIER.match(p) for p in parts):
+            continue
+        modules[".".join(parts)] = path
+        for i in range(1, len(parts)):
+            modules.setdefault(".".join(parts[:i]), entry_dir + "/".join(parts[:i]) + "/")
+    return modules
+
+
 def lint(req):
     files = req.get("files") or {}
     entry_file = req.get("entryFile") or "src/main.py"
     entry_fn = req.get("entryFunction") or "run"
     allowed = set(req.get("allowedModules") or [])
-    local_modules = {p[:-3].replace("/", ".").split(".")[-1] for p in files if p.endswith(".py")}
+    modules = plugin_modules(entry_file, files)
+    local_modules = {name.split(".")[0] for name in modules}
     results = []
     failed = False
+
+    for name, path in sorted(modules.items()):
+        if "." not in name and (name in allowed or name == "datafitch_sdk"):
+            results.append(finding(
+                "imports", "FAIL",
+                "%s has the same name as the '%s' module and would hide it. Rename it." % (path, name),
+                path, None))
+            failed = True
 
     for path, source in sorted(files.items()):
         if not path.endswith(".py"):
