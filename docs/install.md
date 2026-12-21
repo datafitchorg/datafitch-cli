@@ -2,7 +2,7 @@
 
 ## 1. Python
 
-You need Python 3.9 or newer. DataFitch runs plugins on Python 3.11, so 3.11 gives the closest
+You need Python 3.10 or newer. DataFitch runs plugins on Python 3.11, so 3.11 gives the closest
 match, but any supported version works for writing and testing.
 
 Check what you have:

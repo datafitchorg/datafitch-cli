@@ -21,7 +21,7 @@ $ pytest
 $ python scripts/check_public.py
 ```
 
-CI runs the same on Python 3.9 to 3.13 and on Linux, macOS and Windows.
+CI runs the same on Python 3.10 to 3.13 and on Linux, macOS and Windows.
 
 ## This repository is public
 
@@ -92,7 +92,7 @@ Each folder under `examples/` is a complete plugin, and `tests/test_examples.py`
 
 ## Style
 
-- Python 3.9 compatible; standard library first. A new dependency needs a good reason: everything
+- Python 3.10 compatible; standard library first. A new dependency needs a good reason: everything
   installed runs next to the user's API key.
 - Comments say why, not what.
 - User-facing messages say what happened and what to do next.

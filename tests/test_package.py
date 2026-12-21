@@ -68,3 +68,14 @@ def test_unsafe_test_case_names_are_refused(tmp_path):
     draft["fixtures"][0]["name"] = "../../x"
     with pytest.raises(package.PackageError):
         package.write(str(tmp_path), draft)
+
+
+def test_windows_line_endings_are_sent_as_newlines(tmp_path):
+    draft = templates.row_transform("acme.demo", "Demo")
+    package.write(str(tmp_path), draft)
+    (tmp_path / "src" / "main.py").write_bytes(draft["files"]["src/main.py"].replace("\n", "\r\n").encode())
+    rows = tmp_path / "tests" / "fixtures" / "basic" / "inputs" / "rows.csv"
+    rows.write_bytes(rows.read_bytes().replace(b"\n", b"\r\n"))
+    back = package.read(str(tmp_path))
+    assert back["files"]["src/main.py"] == draft["files"]["src/main.py"]
+    assert package.fingerprint(back) == package.fingerprint(draft)

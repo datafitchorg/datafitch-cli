@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/datafitchorg/datafitch-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/datafitchorg/datafitch-cli/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 
 Write, test and publish [DataFitch](https://datafitch.io) plugins from your own editor.
 
@@ -120,7 +120,7 @@ before they add the block.
 
 ## Install
 
-You need Python 3.9 or newer.
+You need Python 3.10 or newer.
 
 ```console
 $ pipx install datafitch-cli            # recommended: its own environment, on your PATH
