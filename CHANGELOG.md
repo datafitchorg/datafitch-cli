@@ -3,6 +3,11 @@
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com),
 and versions follow [Semantic Versioning](https://semver.org).
 
+## 0.1.2
+
+- Three new plugin categories: `audit`, `reconciliation` and `privacy`. Needs a DataFitch server
+  with the same change.
+
 ## 0.1.1
 
 - Plugins can span several files: modules under `src/` import each other in any order, and folders
