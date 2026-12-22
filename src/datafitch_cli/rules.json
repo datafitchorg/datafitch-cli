@@ -3,11 +3,14 @@
   "apiVersion": "datafitch.io/plugin/v1",
   "rulesVersion": "1",
   "categories": [
+    "audit",
     "enrich",
     "file",
     "integration",
     "ml",
+    "privacy",
     "quality",
+    "reconciliation",
     "transform",
     "utility"
   ],
@@ -101,6 +104,6 @@
   "sources": {
     "datafitch_sdk/__init__.py": "d7312fa0752c7b466df084b2bc46b1ef78fee09865a02b519f57d608f3d70cc8",
     "datafitch_cli/lint_plugin.py": "d8b8aaf5d6a7a7ad6eab17e567457d81835ebc91659eaa2ec8a44585932b15d5",
-    "datafitch_cli/plugin.schema.json": "4388dfc921a11c70331a8b2e642584bf23f298a81b35d1decc7852a20c32f186"
+    "datafitch_cli/plugin.schema.json": "4c9e47db6891f2417e4456c43cb9c79822eaaae8f4267e26420bd9bace0d47a2"
   }
 }

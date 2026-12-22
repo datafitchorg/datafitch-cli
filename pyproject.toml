@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "datafitch-cli"
-version = "0.1.1"
+version = "0.1.2"
 description = "Write, test and publish DataFitch plugins from your own editor."
 readme = "README.md"
 requires-python = ">=3.10"

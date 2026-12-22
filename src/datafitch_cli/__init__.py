@@ -13,4 +13,4 @@ The command is ``datafitch`` (see ``datafitch --help``). The pieces:
 - ``cli``       the commands
 """
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"

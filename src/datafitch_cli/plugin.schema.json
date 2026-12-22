@@ -18,7 +18,7 @@
       "pattern": "^(0|[1-9]\\d{0,5})\\.(0|[1-9]\\d{0,5})\\.(0|[1-9]\\d{0,5})(-[0-9A-Za-z]+(\\.[0-9A-Za-z]+)*)?$"
     },
     "description": { "type": "string", "minLength": 1, "maxLength": 500 },
-    "category": { "enum": ["transform", "enrich", "quality", "ml", "file", "integration", "utility"] },
+    "category": { "enum": ["transform", "enrich", "quality", "audit", "reconciliation", "privacy", "ml", "file", "integration", "utility"] },
     "tags": { "type": "array", "items": { "type": "string" }, "maxItems": 10 },
     "icon": { "type": "string" },
     "runtime": { "enum": ["python3.11"] },
