@@ -8,6 +8,7 @@ A plugin folder on disk, and the draft the DataFitch server stores, are the same
     tests/fixtures/<name>/inputs/<alias>.csv
     tests/fixtures/<name>/config.json    the settings for this case
     tests/fixtures/<name>/expected.csv   what the plugin must return
+    tests/fixtures/<name>/expected/<output>.csv   with several outputs: what each must return
     tests/fixtures/<name>/case.yaml      optional: tolerance, ignoreOrder, ignoreColumns, expectError
 
 ``read`` turns a folder into a draft (``{"manifest", "files", "fixtures"}``) and ``write`` the other
@@ -133,6 +134,14 @@ def read_fixtures(folder):
         expected_path = os.path.join(case_dir, "expected.csv")
         if os.path.isfile(expected_path):
             fixture["expected"] = _text(expected_path)
+        expected_dir = os.path.join(case_dir, "expected")
+        if os.path.isdir(expected_dir):
+            outputs = {}
+            for file in sorted(os.listdir(expected_dir)):
+                if file.endswith(".csv") and not file.startswith("."):
+                    outputs[file[: -len(".csv")]] = _text(os.path.join(expected_dir, file))
+            if outputs:
+                fixture["expectedOutputs"] = outputs
         case_path = os.path.join(case_dir, "case.yaml")
         if os.path.isfile(case_path):
             try:
@@ -174,10 +183,24 @@ def write(folder, draft):
         _write(os.path.join(case_dir, "config.json"), json.dumps(fixture.get("config") or {}, indent=2, ensure_ascii=False) + "\n")
         if fixture.get("expected") is not None:
             _write(os.path.join(case_dir, "expected.csv"), fixture["expected"])
+        expected_outputs = fixture.get("expectedOutputs") or {}
+        for output in expected_outputs:
+            if not _safe_output_file(output):
+                raise PackageError("The server sent an expected output with an unsafe name: %r" % output)
+        if expected_outputs:
+            os.makedirs(os.path.join(case_dir, "expected"), exist_ok=True)
+            for output, text in expected_outputs.items():
+                _write(os.path.join(case_dir, "expected", output + ".csv"), text)
         options = {k: v for k, v in (fixture.get("options") or {}).items() if v not in (None, [], False, "")}
         if options:
             _write(os.path.join(case_dir, "case.yaml"), yaml.safe_dump(options, sort_keys=False, allow_unicode=True))
     ensure_support_files(folder)
+
+
+def _safe_output_file(name):
+    """An expected output's key (a port name, or an output's id or label) is a file name: no folders, nothing hidden."""
+    return (isinstance(name, str) and name.strip() == name and 0 < len(name) <= 80 and not name.startswith(".")
+            and not any(ch in name for ch in '/\\:*?"<>|') and not any(ord(ch) < 32 for ch in name))
 
 
 def ensure_support_files(folder):
@@ -219,8 +242,12 @@ def _normal_fixtures(fixtures):
     out = []
     for f in sorted(fixtures or [], key=lambda x: x.get("name") or ""):
         options = {k: v for k, v in (f.get("options") or {}).items() if v not in (None, [], False, "")}
-        out.append({"name": f.get("name"), "inputs": f.get("inputs") or {}, "config": f.get("config") or {},
-                    "expected": f.get("expected"), "options": options})
+        normal = {"name": f.get("name"), "inputs": f.get("inputs") or {}, "config": f.get("config") or {},
+                  "expected": f.get("expected"), "options": options}
+        if f.get("expectedOutputs"):
+            # Only when there are some, so a single-output plugin's fingerprint stays what it was.
+            normal["expectedOutputs"] = f["expectedOutputs"]
+        out.append(normal)
     return out
 
 

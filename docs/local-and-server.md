@@ -39,7 +39,7 @@ them from the server's source for each release.
 | Secrets | the setting's value in `config.json` | `DATAFITCH_SECRET_<KEY>` from the environment or `.env` |
 | Pipeline variables | none | `--variables FILE.json` |
 | Network | `ctx.http`, to declared hosts only | the same |
-| Output | compared with `expected.csv` | printed, or saved with `--output` |
+| Output | compared with `expected.csv` (several outputs: each `expected/<output>.csv`) | printed, or saved with `--output` |
 
 A pipeline run on the server differs from both in one more way: its inputs come from the blocks
 before it rather than from CSV files, so column types are the pipeline's, not those pandas guesses

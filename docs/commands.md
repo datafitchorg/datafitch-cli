@@ -41,7 +41,7 @@ None of these need a login.
 
 ```console
 $ datafitch plugin templates
-$ datafitch plugin init DIR --id PUBLISHER.NAME [--name "Display name"] [--template blank|row-transform|enrich-api]
+$ datafitch plugin init DIR --id PUBLISHER.NAME [--name "Display name"] [--template blank|row-transform|enrich-api|route-by-value]
 ```
 
 Creates `DIR` with a working plugin from the template.

@@ -89,6 +89,10 @@ def print_report(out, report, verbose=False):
             print("  %s %s%s" % (out.mark(c["status"]), c.get("message"), where))
             fx = by_fixture.get(c.get("fixture")) if c.get("fixture") else None
             if fx and c["status"] == FAIL:
+                if fx.get("outputs"):
+                    # Several outputs: which matched and which did not, then the differences.
+                    print("      " + ", ".join("%s %s" % (out.mark(PASS if o.get("passed") else FAIL), o.get("label") or o.get("name"))
+                                              for o in fx["outputs"]))
                 for d in fx.get("differences") or []:
                     print("      - " + d)
                 logs = "\n".join(fx.get("logs") or []).strip()
@@ -97,7 +101,11 @@ def print_report(out, report, verbose=False):
                     print(out.paint("      log:", "2"))
                     for line in tail:
                         print(out.paint("        " + line, "2"))
-            if fx and verbose and c["status"] == PASS and fx.get("columns"):
+            if fx and verbose and c["status"] == PASS and fx.get("outputs"):
+                for o in fx["outputs"]:
+                    print("      %s (%d row%s)" % (o.get("label") or o.get("name"), o.get("totalRows") or 0, "" if o.get("totalRows") == 1 else "s"))
+                    print_table(o.get("columns") or [], o.get("rows") or [], o.get("totalRows"), limit=5, indent="        ")
+            elif fx and verbose and c["status"] == PASS and fx.get("columns"):
                 print_table(fx["columns"], fx.get("rows") or [], fx.get("totalRows"), limit=5, indent="      ")
     fails = sum(1 for c in checks if c["status"] == FAIL)
     warns = sum(1 for c in checks if c["status"] == WARN)
@@ -447,10 +455,30 @@ def cmd_run(args, out):
     if result.no_result:
         out.warn("The run returned nothing.")
         return OK
+    if result.outputs is not None:
+        main = manifest.main_output(m, manifest.declared_outputs(m, runner.with_defaults(m, settings)))
+        return _print_outputs(out, result, main["name"] if main else None, args.rows, out_csv)
     print()
     print_table(result.columns, result.rows or [], result.total_rows, limit=args.rows)
     if out_csv:
         out.ok("\nWrote all %d rows to %s" % (result.total_rows, _shown(out_csv)))
+    return OK
+
+
+def _print_outputs(out, result, main, limit, out_csv):
+    """A run of a plugin with several outputs: each output's rows under its label, main output first."""
+    if not result.outputs:
+        out.warn("The block has no outputs with these settings.")
+        return OK
+    stem, ext = os.path.splitext(out_csv) if out_csv else (None, None)
+    for o in sorted(result.outputs, key=lambda o: o["name"] != main):
+        title = o["label"] if o["label"] == o["name"] else "%s (%s)" % (o["label"], o["name"])
+        print()
+        print(out.paint("%s%s: %d row%s" % (title, ", main" if o["name"] == main else "", o["totalRows"], "" if o["totalRows"] == 1 else "s"), "1"))
+        print_table(o["columns"], o["rows"] or [], o["totalRows"], limit=limit)
+        if out_csv:
+            path = out_csv if o["name"] == main else stem + "." + o["name"] + (ext or ".csv")
+            out.ok("Wrote all %d rows to %s" % (o["totalRows"], _shown(path)))
     return OK
 
 
@@ -685,6 +713,7 @@ a plugin folder:
   src/main.py            run(inputs, config, ctx) -> DataFrame
   src/*.py, src/<pkg>/   more modules and packages: import them by their path from src/
   tests/fixtures/<case>/ inputs/<alias>.csv, config.json, expected.csv, case.yaml
+                         (several outputs: expected/<output>.csv for each)
   README.md, CHANGELOG.md
 
 typical loop:
@@ -732,7 +761,7 @@ def build_parser():
     s.add_argument("dir", help="folder to create")
     s.add_argument("--id", required=True, help="<publisher>.<name>, e.g. acme.currency-normalize")
     s.add_argument("--name", help="display name (default: from the id)")
-    s.add_argument("--template", default="blank", help="blank, row-transform or enrich-api (default: blank); see `datafitch plugin templates`")
+    s.add_argument("--template", default="blank", help="blank, row-transform, enrich-api or route-by-value (default: blank); see `datafitch plugin templates`")
     s.set_defaults(fn=cmd_init)
 
     def local(parser):
