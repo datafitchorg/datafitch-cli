@@ -46,7 +46,7 @@ folder, with the output of every step.
 | **Local checks and tests** | `datafitch plugin test` runs the checks and test cases the server runs, the same way, and reports them in the same words, so "passes here" means "passes there". |
 | **Local runs** | `datafitch plugin run` tries a plugin on your own CSV files, with secrets from environment variables. |
 | **Sync with DataFitch** | `pull`, `push`, `status` and `publish` keep a folder on your machine and the plugin in DataFitch in step, and refuse to silently overwrite changes made in the browser. |
-| **Templates and examples** | Three templates for `init`, and [six complete example plugins](examples). |
+| **Templates and examples** | Four templates for `init`, and [six complete example plugins](examples). |
 
 The browser wizard keeps working alongside the CLI. A plugin you push opens in the wizard, and one
 made in the wizard can be pulled to your machine. When the same plugin is edited in both places,

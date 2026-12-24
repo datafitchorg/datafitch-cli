@@ -64,3 +64,161 @@ def test_non_numeric_resources_fail_instead_of_crashing():
     draft = templates.blank("acme.demo", "Demo")
     draft["manifest"]["resources"] = {"memoryMb": "lots"}
     assert "resources.memoryMb must be between 128 and 8192." in _fails(draft)
+
+
+# --------------------------------------------------------------- several outputs
+
+def _fixed_ports():
+    """A plugin with two fixed outputs and no outputs setting."""
+    draft = templates.blank("acme.demo", "Demo")
+    draft["manifest"]["outputs"] = {
+        "mode": "multiple",
+        "schema": {"passthrough": "rows", "add": []},
+        "ports": [{"name": "valid", "label": "Valid rows"}, {"name": "rejected", "label": "Rejected", "description": "Rows that failed."}],
+        "main": "valid",
+    }
+    draft["fixtures"] = [{"name": "basic", "inputs": {"rows": "id\n1\n"}, "config": {},
+                          "expectedOutputs": {"valid": "id\n1\n", "rejected": "id\n"}}]
+    return draft
+
+
+def _routes(**setting):
+    draft = templates.route_by_value("acme.demo", "Demo")
+    draft["manifest"]["config"][1].update(setting)
+    return draft
+
+
+def test_fixed_ports_are_valid():
+    assert _fails(_fixed_ports()) == []
+
+
+def test_outputs_from_a_setting_are_valid():
+    assert _fails(templates.route_by_value("acme.demo", "Demo")) == []
+    draft = _routes()
+    del draft["manifest"]["outputs"]["ports"]
+    for fx in draft["fixtures"]:
+        (fx.get("expectedOutputs") or {}).pop("unmatched", None)
+    assert _fails(draft) == []
+
+
+def test_multiple_needs_ports_or_from():
+    draft = _fixed_ports()
+    del draft["manifest"]["outputs"]["ports"]
+    del draft["manifest"]["outputs"]["main"]
+    draft["fixtures"][0]["expectedOutputs"] = {}
+    assert "With mode: multiple, declare the outputs: fixed ones in outputs.ports, or outputs.from naming a setting of type outputs, or both." in _fails(draft)
+
+
+def test_at_most_16_fixed_outputs():
+    draft = _fixed_ports()
+    draft["manifest"]["outputs"]["ports"] = [{"name": "p%d" % i, "label": "P%d" % i} for i in range(17)]
+    del draft["manifest"]["outputs"]["main"]
+    assert "outputs.ports declares 17 outputs; a block has at most 16. Remove some." in _fails(draft)
+
+
+def test_ports_plus_the_settings_max_stay_within_16():
+    draft = _routes(max=16)
+    assert "1 fixed outputs plus up to 16 from 'routes' is over the limit of 16 outputs. Set max to 15 or less." in _fails(draft)
+    assert _fails(_routes(max=15)) == []
+
+
+def test_sixteen_ports_leave_no_room_for_from():
+    draft = _routes()
+    del draft["manifest"]["config"][1]["max"]
+    draft["manifest"]["outputs"]["ports"] = [{"name": "p%d" % i, "label": "P%d" % i} for i in range(16)]
+    assert any(m.startswith("outputs.ports already declares 16 outputs, the most a block may have, so 'routes' has no room.") for m in _fails(draft))
+
+
+def test_from_must_name_a_setting_of_type_outputs():
+    draft = _routes()
+    draft["manifest"]["outputs"]["from"] = "column"
+    fails = _fails(draft)
+    assert "outputs.from must be the key of a setting of type outputs, not 'column'." in fails
+    assert "Setting 'routes' is of type outputs, so outputs.from must name it." in fails
+
+
+def test_an_outputs_setting_needs_mode_multiple():
+    draft = templates.blank("acme.demo", "Demo")
+    draft["manifest"]["config"] = [{"key": "routes", "label": "Routes", "type": "outputs"}]
+    assert "Setting 'routes' is of type outputs, which needs outputs.mode: multiple and outputs.from: routes." in _fails(draft)
+
+
+def test_only_one_outputs_setting():
+    draft = _routes()
+    draft["manifest"]["config"].append({"key": "more", "label": "More", "type": "outputs"})
+    fails = _fails(draft)
+    assert "Only one setting may be of type outputs; 'routes', 'more' are." in fails
+    assert "Setting 'more' is of type outputs, so outputs.from must name it." in fails
+
+
+def test_main_must_name_a_fixed_port():
+    draft = _fixed_ports()
+    draft["manifest"]["outputs"]["main"] = "other"
+    assert "outputs.main must name a fixed output in outputs.ports (valid, rejected), not 'other'." in _fails(draft)
+
+
+def test_max_is_at_least_one():
+    assert any(m.startswith("Setting 'routes' max must be a whole number of at least 1") for m in _fails(_routes(max=0)))
+
+
+def test_ports_from_and_main_need_mode_multiple():
+    draft = _fixed_ports()
+    draft["manifest"]["outputs"]["mode"] = "single"
+    draft["manifest"]["outputs"]["from"] = "routes"
+    draft["fixtures"][0]["expected"] = "id\n1\n"
+    fails = _fails(draft)
+    for field in ("ports", "from", "main"):
+        assert "outputs.%s applies only to several outputs. Set outputs.mode: multiple, or remove outputs.%s." % (field, field) in fails
+
+
+def test_port_names_and_labels():
+    draft = _fixed_ports()
+    draft["manifest"]["outputs"]["ports"] = [
+        {"name": "source", "label": "A"},
+        {"name": "Valid", "label": "B"},
+        {"name": "ok", "label": "Same"},
+        {"name": "ok", "label": "same"},
+    ]
+    del draft["manifest"]["outputs"]["main"]
+    fails = _fails(draft)
+    assert "outputs.ports[0].name cannot be 'source': links use that name. Pick another, e.g. matched." in fails
+    assert "outputs.ports[1].name must be a lower-case identifier of at most 40 characters, e.g. valid." in fails
+    assert "The output 'ok' is declared twice." in fails
+    assert "Two outputs are labelled 'same'. Give each a different label (case is ignored)." in fails
+
+
+def test_a_port_schema_follows_the_same_rules():
+    draft = _fixed_ports()
+    draft["manifest"]["outputs"]["ports"][1]["schema"] = {"passthrough": "nope"}
+    assert "Output 'rejected': passthrough must name a declared input, not 'nope'." in _fails(draft)
+
+
+def test_a_fixture_needs_every_expected_output():
+    draft = templates.route_by_value("acme.demo", "Demo")
+    del draft["fixtures"][0]["expectedOutputs"]["Silver"]
+    del draft["fixtures"][0]["expectedOutputs"]["unmatched"]
+    fails = _fails(draft)
+    assert any(m.startswith("Fixture 'basic' needs expected/Silver.csv") for m in fails)
+    assert any(m.startswith("Fixture 'basic' needs expected/unmatched.csv") for m in fails)
+
+
+def test_a_fixture_cannot_expect_an_output_the_block_lacks():
+    draft = templates.route_by_value("acme.demo", "Demo")
+    draft["fixtures"][0]["expectedOutputs"]["Bronze"] = "id,tier\n"
+    assert ("Fixture 'basic' has expected/Bronze.csv, but the block has no output 'Bronze'. "
+            "Its outputs are: unmatched, Gold (o_gold01), Silver (o_silv01).") in _fails(draft)
+
+
+def test_an_expected_output_may_be_keyed_by_id():
+    draft = templates.route_by_value("acme.demo", "Demo")
+    outputs = draft["fixtures"][0]["expectedOutputs"]
+    outputs["o_gold01"] = outputs.pop("Gold")
+    assert _fails(draft) == []
+
+
+def test_a_fixtures_outputs_setting_follows_the_block_rules():
+    draft = templates.route_by_value("acme.demo", "Demo")
+    draft["fixtures"][0]["config"]["routes"].append({"id": "unmatched", "label": "gold"})
+    fails = _fails(draft)
+    assert "Fixture 'basic': 'routes' entry 3 has id 'unmatched', which is the name of a fixed output. Give it another id." in fails
+    assert "Fixture 'basic': 'routes' entry 3 repeats the label 'gold'. Give each output a different label (case is ignored)." in fails

@@ -25,15 +25,18 @@ import sys
 import tempfile
 from importlib import resources
 
+from . import manifest as manifest_rules
 from . import rules
 
 SCHEMA_MARKER = "__DF_PLUGIN_SCHEMA__"
+#: With several outputs: a line of {output name: {column: dtype}}, after the main output's SCHEMA_MARKER line.
+OUTPUTS_SCHEMA_MARKER = "__DF_PLUGIN_OUTPUT_SCHEMAS__"
 
 
 class RunResult(object):
     """What one run produced. Mirrors the server's capsule test result."""
 
-    def __init__(self, success, error=None, logs=None, columns=None, rows=None, total_rows=0, no_result=False):
+    def __init__(self, success, error=None, logs=None, columns=None, rows=None, total_rows=0, no_result=False, outputs=None):
         self.success = success
         self.error = error
         self.logs = logs or []
@@ -41,6 +44,9 @@ class RunResult(object):
         self.rows = rows
         self.total_rows = total_rows
         self.no_result = no_result
+        #: With several outputs: one {"name", "label", "dynamic", "columns", "rows", "totalRows"} per
+        #: output, in order. columns/rows/total_rows above are then the main output's. None otherwise.
+        self.outputs = outputs
 
 
 def literal(text):
@@ -172,12 +178,85 @@ def body(manifest, settings, report_schema):
         "        if _df_missing:",
         "            raise _df_sdk.PluginError('Input %r is missing required column(s): %s' % (_df_alias, ', '.join(_df_missing)))",
         "result = _df_entry(inputs, config, ctx)",
-        "if not isinstance(result, pd.DataFrame):",
-        "    raise TypeError(%s + type(result).__name__)" % literal(fn + "() must return a pandas DataFrame, not "),
     ]
-    if report_schema:
+    if manifest_rules.is_multiple(manifest):
+        out.extend(_multiple_outputs(manifest, settings, fn))
+    else:
+        out.extend([
+            "if not isinstance(result, pd.DataFrame):",
+            "    raise TypeError(%s + type(result).__name__)" % literal(fn + "() must return a pandas DataFrame, not "),
+        ])
+    if report_schema and manifest_rules.is_multiple(manifest):
+        out.append("if result is not None:")
+        out.append("    print(%s + json.dumps({str(_c): str(_t) for _c, _t in result.dtypes.items()}), flush=True)" % literal(SCHEMA_MARKER))
+        out.append("print(%s + json.dumps({_n: {str(_c): str(_t) for _c, _t in _f.dtypes.items()} for _n, _f in _df_results.items()}), flush=True)"
+                   % literal(OUTPUTS_SCHEMA_MARKER))
+    elif report_schema:
         out.append("print(%s + json.dumps({str(_c): str(_t) for _c, _t in result.dtypes.items()}), flush=True)" % literal(SCHEMA_MARKER))
     return "\n".join(out) + "\n"
+
+
+def _empty_columns(schema):
+    """How an output the plugin did not return is filled: the passthrough input's columns (or the declared columns) plus 'add'."""
+    schema = schema or {}
+    passthrough = schema.get("passthrough")
+    passthrough = passthrough if passthrough and str(passthrough).strip() else None
+    names = lambda cols: [c["name"] for c in cols or [] if isinstance(c, dict) and c.get("name")]  # noqa: E731
+    return {"passthrough": passthrough, "columns": [] if passthrough else names(schema.get("columns")), "add": names(schema.get("add"))}
+
+
+def _multiple_outputs(manifest, settings, fn):
+    """
+    mode: multiple. run() returns {output: DataFrame}, keyed by fixed port names and the setting
+    entries' ids (or their labels); a plain DataFrame is the main output. Leaves the outputs, in
+    declared order, in _df_results and the main one in result.
+    """
+    resolved = manifest_rules.declared_outputs(manifest, settings)
+    main = manifest_rules.main_output(manifest, resolved)
+    spec = [{"name": o["name"], "label": o["label"], "dynamic": o["dynamic"], "empty": _empty_columns(o["schema"])} for o in resolved]
+    return [
+        "_df_outs = json.loads(%s)" % literal(json.dumps(spec)),
+        "_df_main = %s" % literal(main["name"] if main else ""),
+        "_df_names = [_o['name'] for _o in _df_outs]",
+        "_df_known = ', '.join(_o['name'] if not _o['dynamic'] else '%s (%s)' % (_o['label'], _o['name']) for _o in _df_outs) or 'none'",
+        "def _df_output_name(_k):",
+        "    if _k in _df_names:",
+        "        return _k",
+        "    for _o in _df_outs:",
+        "        if _o['dynamic'] and isinstance(_k, str) and _o['label'] == _k:",
+        "            return _o['name']",
+        "    for _o in _df_outs:",
+        "        if _o['dynamic'] and isinstance(_k, str) and _o['label'].strip().lower() == _k.strip().lower():",
+        "            return _o['name']",
+        "    return None",
+        "if isinstance(result, pd.DataFrame):",
+        "    if not _df_outs:",
+        "        raise _df_sdk.PluginError('This block has no outputs to return rows to. Add one in its settings.')",
+        "    result = {_df_main: result}",
+        "if not isinstance(result, dict):",
+        "    raise TypeError(%s + type(result).__name__)"
+        % literal(fn + "() must return a dict of output name to pandas DataFrame, or one DataFrame for the main output, not "),
+        "_df_results = {}",
+        "for _df_key, _df_frame in result.items():",
+        "    _df_name = _df_output_name(_df_key)",
+        "    if _df_name is None:",
+        "        raise _df_sdk.PluginError('%s() returned the output %r, which this block does not have. Its outputs are: %s'"
+        " % (" + literal(fn) + ", _df_key, _df_known))",
+        "    if not isinstance(_df_frame, pd.DataFrame):",
+        "        raise TypeError('%s() returned %s for the output %r; each output must be a pandas DataFrame'"
+        " % (" + literal(fn) + ", type(_df_frame).__name__, _df_key))",
+        "    if _df_name in _df_results:",
+        "        raise _df_sdk.PluginError('%s() returned the output %r twice (by its id and by its label)' % (" + literal(fn) + ", _df_name))",
+        "    _df_results[_df_name] = _df_frame",
+        "for _o in _df_outs:",
+        "    if _o['name'] not in _df_results:",
+        "        _e = _o['empty']",
+        "        _cols = [str(_c) for _c in inputs[_e['passthrough']].columns] if _e['passthrough'] in inputs else list(_e['columns'])",
+        "        _cols += [_c for _c in _e['add'] if _c not in _cols]",
+        "        _df_results[_o['name']] = pd.DataFrame(columns=_cols)",
+        "_df_results = {_o['name']: _df_results[_o['name']] for _o in _df_outs}",
+        "result = _df_results[_df_main] if _df_outs else None",
+    ]
 
 
 def context_preamble(execution_context):
@@ -220,7 +299,7 @@ def script(manifest, files, settings, input_paths, output_path, execution_contex
     parts.append("# --- user code ---\n")
     parts.append(body(manifest, with_defaults(manifest, settings), report_schema))
     parts.append("# --- end user code ---\n\n")
-    parts.append("\n".join([
+    lines = [
         "if result is not None:",
         "    import math",
         "    def _safe(v):",
@@ -241,12 +320,30 @@ def script(manifest, files, settings, input_paths, output_path, execution_contex
         "        \"rows\": [[_safe(v) for v in row] for row in preview.values.tolist()],",
         "        \"totalRows\": len(result)",
         "    }",
+    ]
+    if manifest_rules.is_multiple(manifest):
+        # Each output previewed the same way as the main one, in declared order.
+        lines.extend([
+            "    output[\"outputs\"] = []",
+            "    for _o in _df_outs:",
+            "        _of = _df_results[_o['name']]",
+            "        _op = _of.head(200)",
+            "        output[\"outputs\"].append({\"name\": _o['name'], \"label\": _o['label'], \"dynamic\": _o['dynamic'],",
+            "            \"columns\": list(_op.columns), \"rows\": [[_safe(v) for v in row] for row in _op.values.tolist()], \"totalRows\": len(_of)})",
+        ])
+    lines.extend([
         "    with open(%s, \"w\") as _f:" % literal(output_path),
         "        json.dump(output, _f, default=str)",
-    ]) + "\n")
+    ])
+    parts.append("\n".join(lines) + "\n")
     if full_output_path:
         # Local runs only: the whole result as CSV, for a closer look than the 200-row preview.
         parts.append("if result is not None:\n    result.to_csv(%s, index=False)\n" % literal(full_output_path))
+        if manifest_rules.is_multiple(manifest):
+            # And every other output beside it: out.csv -> out.<output>.csv.
+            stem, ext = os.path.splitext(full_output_path)
+            parts.append("if result is not None:\n    for _n, _f in _df_results.items():\n        if _n != _df_main:\n"
+                         "            _f.to_csv(%s + '.' + _n + %s, index=False)\n" % (literal(stem), literal(ext or ".csv")))
     return "".join(parts)
 
 
@@ -302,6 +399,20 @@ def run(manifest, files, settings, inputs_csv, execution_context=None, report_sc
             columns=[str(c) for c in output.get("columns") or []],
             rows=rows,
             total_rows=int(output.get("totalRows", len(rows))),
+            outputs=_outputs(output.get("outputs")),
         )
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _outputs(previews):
+    if previews is None:
+        return None
+    return [{
+        "name": p.get("name"),
+        "label": p.get("label"),
+        "dynamic": bool(p.get("dynamic")),
+        "columns": [str(c) for c in p.get("columns") or []],
+        "rows": p.get("rows") or [],
+        "totalRows": int(p.get("totalRows", len(p.get("rows") or []))),
+    } for p in previews]

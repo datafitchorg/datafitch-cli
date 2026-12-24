@@ -79,3 +79,21 @@ def test_windows_line_endings_are_sent_as_newlines(tmp_path):
     back = package.read(str(tmp_path))
     assert back["files"]["src/main.py"] == draft["files"]["src/main.py"]
     assert package.fingerprint(back) == package.fingerprint(draft)
+
+
+def test_expected_outputs_live_in_an_expected_folder(tmp_path):
+    draft = templates.route_by_value("acme.demo", "Demo")
+    package.write(str(tmp_path), draft)
+    assert (tmp_path / "tests" / "fixtures" / "basic" / "expected" / "Gold.csv").read_text() == "id,tier\n1,gold\n3,gold\n"
+    assert not (tmp_path / "tests" / "fixtures" / "basic" / "expected.csv").exists()
+    back = package.read(str(tmp_path))
+    basic = next(f for f in back["fixtures"] if f["name"] == "basic")
+    assert basic["expectedOutputs"] == draft["fixtures"][0]["expectedOutputs"]
+    assert package.fingerprint(back) == package.fingerprint(draft)
+
+
+def test_an_unsafe_expected_output_name_is_refused(tmp_path):
+    draft = templates.route_by_value("acme.demo", "Demo")
+    draft["fixtures"][0]["expectedOutputs"]["../evil"] = "x\n"
+    with pytest.raises(package.PackageError, match="unsafe name"):
+        package.write(str(tmp_path), draft)

@@ -70,3 +70,34 @@ def test_type_problem_only_when_pandas_says_enough():
 
 def test_values_read_as_the_server_writes_them():
     assert [compare.java_value(v) for v in (True, 3, 30.0, 1e-05, 1e20, None, "x")] == ["true", "3", "30.0", "1.0E-5", "1.0E20", None, "x"]
+
+
+def test_each_output_is_compared_on_its_own_and_reported_by_label():
+    from datafitch_cli import templates
+    from datafitch_cli.report import Report
+    from datafitch_cli.runner import RunResult
+
+    draft = templates.route_by_value("acme.demo", "Demo")
+    fixture = draft["fixtures"][0]
+    outputs = [
+        {"name": "unmatched", "label": "Unmatched", "dynamic": False, "columns": ["id", "tier"], "rows": [[4, "bronze"]], "totalRows": 1},
+        {"name": "o_gold01", "label": "Gold", "dynamic": True, "columns": ["id", "tier"], "rows": [[1, "gold"]], "totalRows": 1},
+        {"name": "o_silv01", "label": "Silver", "dynamic": True, "columns": ["id", "tier"], "rows": [[2, "silver"]], "totalRows": 1},
+    ]
+    result = RunResult(True, columns=["id", "tier"], rows=[[4, "bronze"]], total_rows=1, outputs=outputs)
+    report = Report()
+    out = compare._compare_outputs(draft["manifest"], fixture, result, {}, report, {"name": "basic"}, "basic")
+    assert out["passed"] is False
+    assert out["differences"] == ["Gold: expected 2 rows, got 1"]
+    assert [o["passed"] for o in out["outputs"]] == [True, False, True]
+    assert report.checks[-1]["message"] == "Fixture 'basic': Output differs from expected: Gold: expected 2 rows, got 1"
+
+
+def test_an_outputs_own_schema_replaces_the_default():
+    m = _manifest()
+    port_schema = {"columns": [{"name": "reason", "type": "STRING"}]}
+    diffs = []
+    compare.schema(m, {"inputs": {"orders": "id,amount\n1,10\n"}}, ["reason"], {"reason": "object"}, diffs, declared_schema=port_schema)
+    assert diffs == []
+    compare.schema(m, {"inputs": {}}, ["reason", "extra"], None, diffs, declared_schema=port_schema)
+    assert diffs == ["returned column 'extra' is not in outputs.schema.columns and would be dropped"]

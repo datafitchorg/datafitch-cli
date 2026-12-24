@@ -14,7 +14,8 @@ class Report(object):
     def __init__(self):
         self.levels = []
         self.checks = []
-        #: One entry per test case run: name, passed, error, columns, rows, totalRows, logs, differences.
+        #: One entry per test case run: name, passed, error, columns, rows, totalRows, logs, differences;
+        #: with several outputs also "outputs", one {name, label, columns, rows, totalRows, passed, differences} each.
         self.fixtures = []
 
     def add(self, level, check_id, status, message, file=None, line=None, fixture=None):

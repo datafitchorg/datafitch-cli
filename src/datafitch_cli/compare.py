@@ -18,10 +18,11 @@ import math
 import re
 from decimal import Decimal, InvalidOperation
 
+from . import manifest as manifest_rules
 from . import rules
 from .report import FAIL, PASS, SKIPPED
 from .rules import L3
-from .runner import SCHEMA_MARKER, run
+from .runner import OUTPUTS_SCHEMA_MARKER, SCHEMA_MARKER, run
 
 DEFAULT_TOLERANCE = 1e-9
 
@@ -72,6 +73,7 @@ def run_fixture(plugin_key, manifest, files, fixture, report, python=None):
     out = {"name": fixture.get("name"), "passed": False}
     logs = []
     dtypes = None
+    output_dtypes = {}
     for log in result.logs:
         kept = []
         for line in log.splitlines():
@@ -80,6 +82,11 @@ def run_fixture(plugin_key, manifest, files, fixture, report, python=None):
                     dtypes = json.loads(line[len(SCHEMA_MARKER):])
                 except ValueError:
                     kept.append(line)  # a malformed marker line is the plugin printing it
+            elif line.startswith(OUTPUTS_SCHEMA_MARKER) and result.outputs is not None:
+                try:
+                    output_dtypes = json.loads(line[len(OUTPUTS_SCHEMA_MARKER):])
+                except ValueError:
+                    kept.append(line)
             else:
                 kept.append(line)
         text = "\n".join(kept).strip()
@@ -100,9 +107,11 @@ def run_fixture(plugin_key, manifest, files, fixture, report, python=None):
     if not result.success:
         out["error"] = error_text
         return _fail(report, out, name, "The run failed: " + last_line(error_text))
-    if result.no_result or result.columns is None:
+    if result.no_result or (result.columns is None and not result.outputs):
         return _fail(report, out, name, "The run returned nothing.")
 
+    if result.outputs is not None:
+        return _compare_outputs(manifest, fixture, result, output_dtypes, report, out, name)
     differences = []
     schema(manifest, fixture, result.columns, dtypes, differences)
     compare(fixture, result.columns, result.rows, result.total_rows, differences)
@@ -113,9 +122,48 @@ def run_fixture(plugin_key, manifest, files, fixture, report, python=None):
     return _pass(report, out, name, "Output matches expected (%d rows)." % result.total_rows)
 
 
-def schema(manifest, fixture, columns, dtypes, differences):
-    """The returned columns against the declared ones; dtypes against declared types where pandas says enough."""
+def _compare_outputs(manifest, fixture, result, output_dtypes, report, out, name):
+    """mode: multiple. Each output against its own expected CSV and schema; differences start with the output's label."""
+    resolved = {o["name"]: o for o in manifest_rules.declared_outputs(manifest, with_settings(manifest, fixture))}
+    expected_outputs = fixture.get("expectedOutputs") or {}
+    differences, summary, per_output = [], [], []
+    for o in result.outputs:
+        declared = resolved.get(o["name"]) or {"name": o["name"], "label": o["label"], "dynamic": o["dynamic"], "schema": None}
+        key = manifest_rules.find_expected(expected_outputs, declared)
+        mine = []
+        dtypes = output_dtypes.get(o["name"]) if isinstance(output_dtypes, dict) else None
+        schema(manifest, fixture, o["columns"], dtypes, mine, declared_schema=declared.get("schema"))
+        if key is None:
+            mine.append("no expected/%s.csv to compare with" % (o["label"] if o["dynamic"] else o["name"]))
+        else:
+            compare(fixture, o["columns"], o["rows"], o["totalRows"], mine, expected=expected_outputs[key])
+        per_output.append({"name": o["name"], "label": o["label"], "columns": o["columns"], "rows": o["rows"],
+                           "totalRows": o["totalRows"], "actualSchema": dtypes, "passed": not mine, "differences": mine[: rules.MAX_DIFFERENCES]})
+        differences.extend("%s: %s" % (o["label"], d) for d in mine)
+        summary.append("%s %d row%s" % (o["label"], o["totalRows"], "" if o["totalRows"] == 1 else "s"))
+    out["outputs"] = per_output
+    if differences:
+        out["differences"] = differences[: rules.MAX_DIFFERENCES]
+        more = " (and %d more)" % (len(differences) - 1) if len(differences) > 1 else ""
+        return _fail(report, out, name, "Output differs from expected: " + differences[0] + more)
+    return _pass(report, out, name, "Every output matches expected (%s)." % ", ".join(summary))
+
+
+def with_settings(manifest, fixture):
+    """A test case's settings with the declared defaults filled in, as the run used them."""
+    from .runner import with_defaults
+
+    return with_defaults(manifest, fixture.get("config") or {})
+
+
+def schema(manifest, fixture, columns, dtypes, differences, declared_schema=None):
+    """The returned columns against the declared ones; dtypes against declared types where pandas says enough.
+
+    ``declared_schema`` is one output's own schema, with several outputs; otherwise outputs.schema.
+    """
     s = ((manifest.get("outputs") or {}).get("schema")) if isinstance(manifest.get("outputs"), dict) else None
+    if declared_schema is not None:
+        s = declared_schema
     if not isinstance(s, dict):
         return
     returned = {c.lower() for c in columns}
@@ -165,8 +213,12 @@ def type_problem(declared, dtype):
     return None
 
 
-def compare(fixture, columns, rows, total_rows, differences):
-    expected_text = fixture.get("expected")
+_FROM_FIXTURE = object()
+
+
+def compare(fixture, columns, rows, total_rows, differences, expected=_FROM_FIXTURE):
+    """The rows against the fixture's expected CSV, or against ``expected`` (one output's CSV) when given."""
+    expected_text = fixture.get("expected") if expected is _FROM_FIXTURE else expected
     expected = parse_rows(expected_text)
     if len(expected) > rules.MAX_COMPARED_ROWS:
         differences.append("expected.csv has %d rows; fixtures are limited to %d" % (len(expected), rules.MAX_COMPARED_ROWS))

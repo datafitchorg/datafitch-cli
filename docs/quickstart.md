@@ -10,6 +10,7 @@ $ datafitch plugin templates
 blank           One input, passed through unchanged. Start here when nothing else fits.
 row-transform   Adds a column computed from others, with a setting. The most common kind.
 enrich-api      Looks values up from an HTTPS API through ctx.http, with a secret setting.
+route-by-value  Several outputs: sends rows to the route whose value a column equals, the rest to Unmatched.
 
 $ datafitch plugin init fx-convert --id acme.fx-convert --name "FX convert" --template row-transform
 $ cd fx-convert
