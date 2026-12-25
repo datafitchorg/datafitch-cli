@@ -25,6 +25,7 @@
     "date",
     "enum",
     "json",
+    "list",
     "number",
     "outputs",
     "secret",
@@ -97,6 +98,12 @@
   "limits": {
     "maxFilesBytes": 1048576,
     "maxFixtureBytes": 2097152,
+    "maxListRows": 100,
+    "maxListFields": 12,
+    "maxGroupName": 40,
+    "maxGroups": 10,
+    "maxHelp": 4000,
+    "maxExample": 2000,
     "maxComparedRows": 200,
     "maxDifferences": 10,
     "runTimeoutSeconds": 300,
@@ -105,6 +112,23 @@
   "sources": {
     "datafitch_sdk/__init__.py": "d7312fa0752c7b466df084b2bc46b1ef78fee09865a02b519f57d608f3d70cc8",
     "datafitch_cli/lint_plugin.py": "d8b8aaf5d6a7a7ad6eab17e567457d81835ebc91659eaa2ec8a44585932b15d5",
-    "datafitch_cli/plugin.schema.json": "9746f7028a7533d2771ff872e6f45f0fcf1a6091371c01102dd753a9528d8d68"
-  }
+    "datafitch_cli/plugin.schema.json": "4096bb65d5ddecd6b36b41c7a8fe8eeb6c2ba4361f10e447d7463b07d4b0bbac"
+  },
+  "listRowTypes": [
+    "boolean",
+    "code",
+    "columns",
+    "date",
+    "enum",
+    "json",
+    "number",
+    "string",
+    "text"
+  ],
+  "kinds": [
+    "combine",
+    "load",
+    "transform",
+    "write"
+  ]
 }

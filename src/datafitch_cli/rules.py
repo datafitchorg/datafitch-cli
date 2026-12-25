@@ -15,6 +15,10 @@ RULES_VERSION = _RULES["rulesVersion"]
 CATEGORIES = frozenset(_RULES["categories"])
 RUNTIMES = frozenset(_RULES["runtimes"])
 CONFIG_TYPES = frozenset(_RULES["configTypes"])
+#: The setting types a row of a ``list`` setting may hold.
+LIST_ROW_TYPES = frozenset(_RULES["listRowTypes"])
+#: What a plugin does with data; a manifest without ``kind`` is a transform.
+KINDS = frozenset(_RULES["kinds"])
 COLUMN_TYPES = frozenset(_RULES["columnTypes"])
 ALLOWED_MODULES = frozenset(_RULES["allowedModules"])
 ALLOWED_PACKAGES = frozenset(_RULES["allowedPackages"])
@@ -22,6 +26,12 @@ ALLOWED_PACKAGES = frozenset(_RULES["allowedPackages"])
 _LIMITS = _RULES["limits"]
 MAX_FILES_BYTES = _LIMITS["maxFilesBytes"]
 MAX_FIXTURE_BYTES = _LIMITS["maxFixtureBytes"]
+MAX_LIST_ROWS = _LIMITS["maxListRows"]
+MAX_LIST_FIELDS = _LIMITS["maxListFields"]
+MAX_GROUP_NAME = _LIMITS["maxGroupName"]
+MAX_GROUPS = _LIMITS["maxGroups"]
+MAX_HELP = _LIMITS["maxHelp"]
+MAX_EXAMPLE = _LIMITS["maxExample"]
 MAX_COMPARED_ROWS = _LIMITS["maxComparedRows"]
 MAX_DIFFERENCES = _LIMITS["maxDifferences"]
 RUN_TIMEOUT_SECONDS = _LIMITS["runTimeoutSeconds"]

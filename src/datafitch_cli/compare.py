@@ -68,6 +68,9 @@ def run_all(plugin_key, manifest, files, fixtures, report, python=None, only=Non
 
 
 def run_fixture(plugin_key, manifest, files, fixture, report, python=None):
+    from .runner import with_column_names
+    # The output columns as this fixture's settings name them.
+    manifest = with_column_names(manifest, with_settings(manifest, fixture))
     """Runs one test case and records a check for it; returns the case's result."""
     result = run(manifest, files, fixture.get("config") or {}, fixture.get("inputs") or {}, report_schema=True, python=python)
     out = {"name": fixture.get("name"), "passed": False}

@@ -63,7 +63,47 @@ def with_defaults(manifest, settings):
     for k, v in (settings or {}).items():
         if v is not None and v != "":
             merged[k] = v
+    # Each row of a list setting gets its fields' defaults the same way.
+    for f in manifest.get("config") or []:
+        if isinstance(f, dict) and f.get("type") == "list" and isinstance(merged.get(f.get("key")), list):
+            row = {"config": f.get("fields") or []}
+            merged[f["key"]] = [with_defaults(row, r if isinstance(r, dict) else {}) for r in merged[f["key"]]]
     return merged
+
+
+def with_column_names(manifest, settings):
+    """
+    The manifest with each output column that takes its name from a setting (``nameFrom``) named as
+    the settings say; the manifest itself when none does. As the platform's
+    PluginManifest.withColumnNames.
+    """
+    out = manifest.get("outputs") if isinstance(manifest.get("outputs"), dict) else None
+    if not out:
+        return manifest
+    import copy
+
+    def schemas(o):
+        yield o.get("schema")
+        for p in o.get("ports") or []:
+            if isinstance(p, dict):
+                yield p.get("schema")
+
+    named = any(isinstance(c, dict) and c.get("nameFrom")
+                for s in schemas(out) if isinstance(s, dict)
+                for c in (s.get("add") or []) + (s.get("columns") or []))
+    if not named:
+        return manifest
+    m = copy.deepcopy(manifest)
+    for s in schemas(m["outputs"]):
+        if not isinstance(s, dict):
+            continue
+        for c in (s.get("add") or []) + (s.get("columns") or []):
+            if isinstance(c, dict) and c.get("nameFrom"):
+                v = (settings or {}).get(c["nameFrom"])
+                text = "" if v is None else str(v).strip()
+                if text:
+                    c["name"] = text
+    return m
 
 
 def sdk_source():
@@ -357,6 +397,7 @@ def run(manifest, files, settings, inputs_csv, execution_context=None, report_sc
     :param python: the interpreter to run in; it needs pandas. Defaults to the one running the CLI.
     """
     execution_context = execution_context if execution_context is not None else {"testRun": True}
+    manifest = with_column_names(manifest, with_defaults(manifest, settings))
     work = tempfile.mkdtemp(prefix="datafitch_run_")
     try:
         input_paths = {}

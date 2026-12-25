@@ -26,6 +26,7 @@ OUTPUT_ID = re.compile(r"^[a-z0-9_]{1,40}$")
 MODE_MULTIPLE = "multiple"
 #: The setting type whose entries are a block's own outputs.
 OUTPUTS_TYPE = "outputs"
+LIST_TYPE = "list"
 #: Most outputs one block may have, fixed ports and setting entries together. A platform constant.
 MAX_OUTPUTS = 16
 #: Names a link already uses for a block's single output and input; no output may take them.
@@ -70,6 +71,7 @@ def validate(manifest, files, fixtures, for_publish=False, report=None):
     aliases = _inputs(manifest, r)
     _config(manifest, aliases, r)
     _outputs(manifest, aliases, r)
+    _named_columns(manifest, r)
     _permissions(manifest, r)
     _resources(manifest, r)
     _files(files, for_publish, r)
@@ -119,10 +121,20 @@ def _runtime(m, files, r):
 
 def _inputs(m, r):
     aliases = []
+    kind = m.get("kind")
+    if kind is not None and kind not in rules.KINDS:
+        r.fails(L1, "kind", "kind must be one of %s, or left out for transform." % _sorted(rules.KINDS))
     inputs = m.get("inputs")
-    if not inputs:
-        r.fails(L1, "inputs", "Declare at least one input. A block with no input has nothing to work on.")
+    if kind == "load":
+        # A loader starts a pipeline: nothing is connected above it, so it has nothing to declare.
+        if inputs:
+            r.fails(L1, "inputs", "A plugin of kind load brings rows in, so it has no inputs. Remove them, or choose another kind.")
         return aliases
+    if not inputs:
+        r.fails(L1, "inputs", "Declare at least one input. A block with no input has nothing to work on; a plugin that brings rows in is of kind load.")
+        return aliases
+    if kind == "combine" and len(inputs) < 2:
+        r.warns(L1, "inputs", "A plugin of kind combine joins or unions inputs: declare two or more.")
     for i, spec in enumerate(inputs):
         at = "inputs[%d]" % i
         alias = spec.get("alias") if isinstance(spec, dict) else None
@@ -134,55 +146,120 @@ def _inputs(m, r):
         else:
             aliases.append(alias)
         _columns(spec.get("requiredColumns"), "%s.requiredColumns" % at, r)
+        _help(spec.get("help"), at + ".help", "Input '%s'" % alias, r)
+        example = spec.get("example")
+        if example is not None:
+            text = str(example).strip()
+            if len(text) > rules.MAX_EXAMPLE:
+                r.fails(L1, at + ".example", "The example of input '%s' is over %d characters: a few rows are enough." % (alias, rules.MAX_EXAMPLE))
+            elif "\n" not in text:
+                r.fails(L1, at + ".example", "The example of input '%s' is CSV: a header line, then a few rows." % alias)
     return aliases
 
 
+def _help(text, at, name, r):
+    if text is not None and len(str(text)) > rules.MAX_HELP:
+        r.fails(L1, at, "The help of %s is over %d characters. Keep it to what a user needs here; the README has room for the rest." % (name, rules.MAX_HELP))
+
+
+def _groups(m, fields, r):
+    """The sections settings are shown in: each declared once with a short name, at most MAX_GROUPS."""
+    declared = []
+    groups = m.get("groups") or []
+    for i, g in enumerate(groups):
+        at = "groups[%d]" % i
+        name = g.get("name") if isinstance(g, dict) else None
+        if not isinstance(name, str) or not name.strip() or len(name) > rules.MAX_GROUP_NAME:
+            r.fails(L1, at + ".name", "%s needs a name of at most %d characters: it is the section's heading." % (at, rules.MAX_GROUP_NAME))
+            continue
+        if name.strip().lower() in declared:
+            r.fails(L1, at + ".name", "The group '%s' is declared twice." % name)
+        else:
+            declared.append(name.strip().lower())
+        description = g.get("description")
+        if description is not None and len(str(description)) > 300:
+            r.fails(L1, at + ".description", "The description of group '%s' is at most 300 characters." % name)
+    used = []
+    for f in fields:
+        if not isinstance(f, dict) or f.get("group") is None:
+            continue
+        g = str(f.get("group")).strip()
+        if not g or len(g) > rules.MAX_GROUP_NAME:
+            r.fails(L1, "config.%s.group" % f.get("key"), "The group of setting '%s' is a section heading of 1 to %d characters." % (f.get("key"), rules.MAX_GROUP_NAME))
+            continue
+        if g.lower() not in used:
+            used.append(g.lower())
+        if groups and g.lower() not in declared:
+            r.warns(L1, "config.%s.group" % f.get("key"), "Setting '%s' is in group '%s', which groups does not declare: add it there with a description." % (f.get("key"), g))
+    if len(set(declared) | set(used)) > rules.MAX_GROUPS:
+        r.fails(L1, "groups", "Settings are in %d groups; a block shows at most %d sections." % (len(set(declared) | set(used)), rules.MAX_GROUPS))
+
+
 def _config(m, aliases, r):
-    keys = set()
     fields = m.get("config") or []
     if len(fields) > 40:
         r.fails(L1, "config", "At most 40 settings.")
     perms = m.get("permissions") if isinstance(m.get("permissions"), dict) else None
+    _fields(fields, "config", None, aliases, perms, r)
+    _groups(m, fields, r)
+
+
+def _fields(fields, prefix, row, aliases, perms, r):
+    """The plugin's settings, or (``row`` naming the list setting) the fields of one row of a list."""
+    keys = set()
     for i, f in enumerate(fields):
-        at = "config[%d]" % i
+        at = "%s[%d]" % (prefix, i)
         key = f.get("key") if isinstance(f, dict) else None
         if not isinstance(key, str) or not CONFIG_KEY.match(key):
             r.fails(L1, at + ".key", "%s.key must be an identifier, e.g. targetCurrency." % at)
             continue
-        at = "config." + key
+        at = prefix + "." + key
+        name = "Setting '%s'" % key if row is None else "Setting '%s' in each row of '%s'" % (key, row)
+        of = name[len("Setting "):]
         if key.lower() in keys:
-            r.fails(L1, at, "The setting '%s' is declared twice." % key)
+            r.fails(L1, at, "The setting '%s' is declared twice." % key if row is None
+                    else "The field '%s' is declared twice in the rows of '%s'." % (key, row))
         keys.add(key.lower())
         if _blank(f.get("label")):
-            r.fails(L1, at + ".label", "Setting '%s' needs a label." % key)
+            r.fails(L1, at + ".label", "%s needs a label." % name)
         ftype = f.get("type")
         if ftype not in rules.CONFIG_TYPES:
-            r.fails(L1, at + ".type", "Setting '%s' type must be one of %s." % (key, _sorted(rules.CONFIG_TYPES)))
+            r.fails(L1, at + ".type", "%s type must be one of %s." % (name, _sorted(rules.CONFIG_TYPES)))
             continue
+        if row is not None and ftype not in rules.LIST_ROW_TYPES:
+            r.fails(L1, at + ".type", "%s is a %s; a row of a list takes only %s." % (name, ftype, _sorted(rules.LIST_ROW_TYPES)))
+            continue
+        if row is None and f.get("fields") is not None and ftype != LIST_TYPE:
+            r.fails(L1, at + ".fields", "%s has fields, which only a setting of type list has." % name)
+        if row is not None and f.get("group") is not None:
+            r.fails(L1, at + ".group", "%s has a group; the fields of a row are shown together, in the row." % name)
+        _help(f.get("help"), at + ".help", of if row else "setting '%s'" % key, r)
+        if f.get("example") is not None and len(str(f.get("example"))) > rules.MAX_EXAMPLE:
+            r.fails(L1, at + ".example", "The example of setting '%s' is over %d characters." % (key, rules.MAX_EXAMPLE))
         default = f.get("default")
         if ftype == "enum":
             options = f.get("options")
             if not options:
-                r.fails(L1, at + ".options", "Setting '%s' is an enum and needs options." % key)
+                r.fails(L1, at + ".options", "%s is an enum and needs options." % name)
             elif default is not None and java_str(default) not in options:
-                r.fails(L1, at + ".default", "The default of '%s' is not one of its options." % key)
+                r.fails(L1, at + ".default", "The default of %s is not one of its options." % of)
         elif ftype == "columns":
             if f.get("input") not in aliases:
-                r.fails(L1, at + ".input", "Setting '%s' picks columns and must name a declared input in 'input'." % key)
+                r.fails(L1, at + ".input", "%s picks columns and must name a declared input in 'input'." % name)
         elif ftype == "connector":
             if perms is None or perms.get("connectors") != "config":
-                r.fails(L1, at, "Setting '%s' picks a connector, so permissions.connectors must be 'config'." % key)
+                r.fails(L1, at, "%s picks a connector, so permissions.connectors must be 'config'." % name)
         elif ftype == "secret":
             if perms is None or perms.get("secrets") != "config":
-                r.fails(L1, at, "Setting '%s' is a secret, so permissions.secrets must be 'config'." % key)
+                r.fails(L1, at, "%s is a secret, so permissions.secrets must be 'config'." % name)
             if default is not None:
                 r.fails(L1, at + ".default", "A secret cannot have a default value.")
         elif ftype == "number":
             if default is not None and not is_number(default):
-                r.fails(L1, at + ".default", "The default of '%s' must be a number." % key)
+                r.fails(L1, at + ".default", "The default of %s must be a number." % of)
         elif ftype == "boolean":
             if default is not None and not isinstance(default, bool):
-                r.fails(L1, at + ".default", "The default of '%s' must be true or false." % key)
+                r.fails(L1, at + ".default", "The default of %s must be true or false." % of)
         elif ftype == OUTPUTS_TYPE:
             most = f.get("max")
             if most is not None and (not isinstance(most, int) or isinstance(most, bool) or most < 1):
@@ -190,7 +267,49 @@ def _config(m, aliases, r):
             value_label = f.get("valueLabel")
             if value_label is not None and (not isinstance(value_label, str) or not value_label.strip()):
                 r.fails(L1, at + ".valueLabel", "Setting '%s' valueLabel must be text, e.g. Matches, or left out." % key)
+        elif ftype == LIST_TYPE:
+            _list(f, at, name, of, aliases, perms, r)
         # string, text, date, code, json: any default is text.
+
+
+def _list(f, at, name, of, aliases, perms, r):
+    """A list setting: the fields of a row, at most MAX_LIST_ROWS rows, a default that is a list of rows."""
+    row_fields = f.get("fields") if isinstance(f.get("fields"), list) else []
+    if not row_fields:
+        r.fails(L1, at + ".fields", "%s is a list and needs fields: the settings of one row, e.g. a column and a factor." % name)
+    elif len(row_fields) > rules.MAX_LIST_FIELDS:
+        r.fails(L1, at + ".fields", "%s has %d fields; a row has at most %d." % (name, len(row_fields), rules.MAX_LIST_FIELDS))
+    most = f.get("max")
+    if most is not None and (not isinstance(most, int) or isinstance(most, bool) or not 1 <= most <= rules.MAX_LIST_ROWS):
+        r.fails(L1, at + ".max", "%s max must be between 1 and %d rows." % (name, rules.MAX_LIST_ROWS))
+    default = f.get("default")
+    if default is not None and not (isinstance(default, list) and all(isinstance(x, dict) for x in default)):
+        r.fails(L1, at + ".default", "The default of %s must be a list of rows, each a map of its fields." % of)
+    _fields(row_fields, at + ".fields", f.get("key"), aliases, perms, r)
+
+
+def _named_columns(m, r):
+    """Output columns named by a setting (nameFrom): the setting is a declared text setting."""
+    out = m.get("outputs") if isinstance(m.get("outputs"), dict) else None
+    if not out:
+        return
+    by_key = {f.get("key"): f for f in (m.get("config") or []) if isinstance(f, dict)}
+    seen = {}
+    places = [("outputs.schema", out.get("schema"))] + [
+        ("outputs.ports.%s.schema" % p.get("name"), p.get("schema")) for p in (out.get("ports") or []) if isinstance(p, dict)]
+    for where, s in places:
+        if not isinstance(s, dict):
+            continue
+        for part in ("add", "columns"):
+            for c in s.get(part) or []:
+                if not isinstance(c, dict) or not c.get("nameFrom"):
+                    continue
+                path = "%s.%s.%s.nameFrom" % (where, part, c.get("name"))
+                f = by_key.get(c["nameFrom"])
+                if f is None or f.get("type") not in ("string", "text"):
+                    r.fails(L1, path, "Column '%s' takes its name from '%s', which is not a declared text setting." % (c.get("name"), c["nameFrom"]))
+                elif seen.setdefault(c["nameFrom"], c.get("name")) != c.get("name"):
+                    r.fails(L1, path, "Setting '%s' names two different columns; give each its own setting." % c["nameFrom"])
 
 
 def _outputs(m, aliases, r):
