@@ -101,7 +101,7 @@ class Context:
     """What a plugin can reach besides its inputs and settings."""
 
     def __init__(self, plugin_id="", version="", variables=None, run_id=None, test_run=False,
-                 network=None, secrets=None, preview=False):
+                 network=None, secrets=None, preview=False, row_columns=None):
         self.plugin_id = plugin_id
         self.version = version
         self.variables = dict(variables or {})
@@ -111,6 +111,7 @@ class Context:
         self.log = _Log(plugin_id or "plugin")
         self.http = _Http(network)
         self._secrets = dict(secrets or {})
+        self._row_columns = dict(row_columns or {})
 
     def secret(self, key):
         """The value of a setting declared with type: secret."""
@@ -123,6 +124,16 @@ class Context:
 
     def variable(self, name, default=None):
         return self.variables.get(name, default)
+
+    def row_columns(self, setting):
+        """The output column names of each row of a list setting, for columns declared with forEach.
+
+        One dict per row, in the setting's order, from each column's name pattern to the name it has
+        in that row: for rules [{"valueColumn": "km", "toUnit": "m"}] and the pattern
+        "{valueColumn}_{toUnit}", ctx.row_columns("rules")[0]["{valueColumn}_{toUnit}"] is "km_m".
+        A list with no rows, or no repeated columns, gives [].
+        """
+        return [dict(r) for r in self._row_columns.get(setting, [])]
 
 
 def _make_context(execution_context, spec, config):
@@ -143,4 +154,5 @@ def _make_context(execution_context, spec, config):
         preview=bool(ec.get("previewMode")) if hasattr(ec, "get") else False,
         network=spec.get("network", []),
         secrets=secrets,
+        row_columns=spec.get("rowColumns") or {},
     )

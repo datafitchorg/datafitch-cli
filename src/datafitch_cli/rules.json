@@ -110,9 +110,9 @@
     "lintTimeoutSeconds": 30
   },
   "sources": {
-    "datafitch_sdk/__init__.py": "d7312fa0752c7b466df084b2bc46b1ef78fee09865a02b519f57d608f3d70cc8",
+    "datafitch_sdk/__init__.py": "803692bb3073fb55d4753923fe44c62ff61857a20e3dcc630d6e53b9ad74fb2b",
     "datafitch_cli/lint_plugin.py": "d8b8aaf5d6a7a7ad6eab17e567457d81835ebc91659eaa2ec8a44585932b15d5",
-    "datafitch_cli/plugin.schema.json": "4096bb65d5ddecd6b36b41c7a8fe8eeb6c2ba4361f10e447d7463b07d4b0bbac"
+    "datafitch_cli/plugin.schema.json": "dc9cdff0e16a3861f85640c4855b2d90ed965cfbceab0ffb90e0a86fd7c4ccaa"
   },
   "listRowTypes": [
     "boolean",

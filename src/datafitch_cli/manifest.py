@@ -302,6 +302,8 @@ def _named_columns(m, r):
             continue
         for part in ("add", "columns"):
             for c in s.get(part) or []:
+                if isinstance(c, dict) and c.get("forEach"):
+                    _repeated_column(c, by_key, "%s.%s.%s.forEach" % (where, part, c.get("name")), r)
                 if not isinstance(c, dict) or not c.get("nameFrom"):
                     continue
                 path = "%s.%s.%s.nameFrom" % (where, part, c.get("name"))
@@ -310,6 +312,25 @@ def _named_columns(m, r):
                     r.fails(L1, path, "Column '%s' takes its name from '%s', which is not a declared text setting." % (c.get("name"), c["nameFrom"]))
                 elif seen.setdefault(c["nameFrom"], c.get("name")) != c.get("name"):
                     r.fails(L1, path, "Setting '%s' names two different columns; give each its own setting." % c["nameFrom"])
+
+
+def _repeated_column(c, by_key, path, r):
+    """A column repeated for each row of a list setting (forEach). As the platform's ManifestValidator."""
+    from . import rowcolumns
+    lf = by_key.get(c["forEach"])
+    if not isinstance(lf, dict) or lf.get("type") != "list":
+        r.fails(L1, path, "Column '%s' repeats for each row of '%s', which is not a declared list setting." % (c.get("name"), c["forEach"]))
+        return
+    if c.get("nameFrom"):
+        r.fails(L1, path, "Column '%s' has both forEach and nameFrom; a repeated column takes its name from its pattern." % c.get("name"))
+    if not rowcolumns.has_token(c.get("name")):
+        r.fails(L1, path, "Column '%s' repeats for each row of '%s' but its name has no {field} or {#}, so every row would name the same column. Use e.g. %s_{#}."
+                % (c.get("name"), c["forEach"], c.get("name")))
+    keys = sorted(f.get("key") for f in lf.get("fields") or [] if isinstance(f, dict) and f.get("key"))
+    for used in rowcolumns.fields(c.get("name")):
+        if used not in keys:
+            r.fails(L1, path, "Column '%s' uses {%s}, which is not a field of the rows of '%s' (they have %s)."
+                    % (c.get("name"), used, c["forEach"], ", ".join(keys) if keys else "no fields"))
 
 
 def _outputs(m, aliases, r):

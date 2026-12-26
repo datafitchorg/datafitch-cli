@@ -26,6 +26,7 @@ import tempfile
 from importlib import resources
 
 from . import manifest as manifest_rules
+from . import rowcolumns
 from . import rules
 
 SCHEMA_MARKER = "__DF_PLUGIN_SCHEMA__"
@@ -88,21 +89,32 @@ def with_column_names(manifest, settings):
             if isinstance(p, dict):
                 yield p.get("schema")
 
-    named = any(isinstance(c, dict) and c.get("nameFrom")
+    named = any(isinstance(c, dict) and (c.get("nameFrom") or c.get("forEach"))
                 for s in schemas(out) if isinstance(s, dict)
                 for c in (s.get("add") or []) + (s.get("columns") or []))
     if not named:
         return manifest
     m = copy.deepcopy(manifest)
+    by_key = {f.get("key"): f for f in m.get("config") or [] if isinstance(f, dict)}
     for s in schemas(m["outputs"]):
         if not isinstance(s, dict):
             continue
-        for c in (s.get("add") or []) + (s.get("columns") or []):
-            if isinstance(c, dict) and c.get("nameFrom"):
-                v = (settings or {}).get(c["nameFrom"])
-                text = "" if v is None else str(v).strip()
-                if text:
-                    c["name"] = text
+        for part in ("add", "columns"):
+            if not isinstance(s.get(part), list):
+                continue
+            cols = []
+            for c in s[part]:
+                if isinstance(c, dict) and c.get("forEach"):
+                    # Once per row of the list setting, named by its pattern (rowcolumns.py).
+                    cols.extend(rowcolumns.expand(c, by_key.get(c["forEach"]), settings))
+                    continue
+                if isinstance(c, dict) and c.get("nameFrom"):
+                    v = (settings or {}).get(c["nameFrom"])
+                    text = "" if v is None else str(v).strip()
+                    if text:
+                        c["name"] = text
+                cols.append(c)
+            s[part] = cols
     return m
 
 
@@ -194,6 +206,8 @@ def body(manifest, settings, report_schema):
         "version": manifest.get("version"),
         "network": list(permissions.get("network") or []),
         "secretKeys": [f["key"] for f in manifest.get("config") or [] if isinstance(f, dict) and f.get("type") == "secret"],
+        # Columns repeated for each row of a list setting, by list and row: ctx.row_columns("rules").
+        "rowColumns": rowcolumns.by_row(manifest),
     }
     required = {}
     required_inputs = []

@@ -164,7 +164,8 @@
         "name": { "type": "string", "minLength": 1 },
         "type": { "enum": ["STRING", "INTEGER", "LONG", "DECIMAL", "BOOLEAN", "DATE", "TIMESTAMP"] },
         "description": { "type": "string" },
-        "nameFrom": { "type": "string", "description": "Output columns: the key of a text setting whose value names the column; name is used while it is empty." }
+        "nameFrom": { "type": "string", "description": "Output columns: the key of a text setting whose value names the column; name is used while it is empty." },
+        "forEach": { "type": "string", "description": "Output columns: the key of a list setting. The column is added once per row of it, and name is a pattern: {field} for the row's value of a field, {#} for the row's number, e.g. {valueColumn}_{toUnit}." }
       }
     }
   }

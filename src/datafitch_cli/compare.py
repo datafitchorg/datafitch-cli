@@ -69,7 +69,10 @@ def run_all(plugin_key, manifest, files, fixtures, report, python=None, only=Non
 
 def run_fixture(plugin_key, manifest, files, fixture, report, python=None):
     from .runner import with_column_names
-    # The output columns as this fixture's settings name them.
+    from . import rowcolumns
+    # The output columns as this fixture's settings name them; rows of a list naming one column twice
+    # are a difference of their own, said before the run's.
+    clashes = rowcolumns.clashes(manifest, with_settings(manifest, fixture))
     manifest = with_column_names(manifest, with_settings(manifest, fixture))
     """Runs one test case and records a check for it; returns the case's result."""
     result = run(manifest, files, fixture.get("config") or {}, fixture.get("inputs") or {}, report_schema=True, python=python)
@@ -115,7 +118,7 @@ def run_fixture(plugin_key, manifest, files, fixture, report, python=None):
 
     if result.outputs is not None:
         return _compare_outputs(manifest, fixture, result, output_dtypes, report, out, name)
-    differences = []
+    differences = list(clashes)
     schema(manifest, fixture, result.columns, dtypes, differences)
     compare(fixture, result.columns, result.rows, result.total_rows, differences)
     if differences:
