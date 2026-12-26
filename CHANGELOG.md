@@ -5,6 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+- `kind: load | transform | combine | write`. A loader declares no inputs; a combiner with fewer
+  than two is warned.
+- Settings of type `list`: a repeating group whose `fields` are the settings of one row. Each row
+  gets its fields' defaults; `run` receives a list of dicts.
+- Output columns named by a setting: `nameFrom: <text setting>` on a column. Tests and `run` declare
+  and check the column under the name the settings give it.
+- Settings grouped into sections: `group` on a setting, and `groups` (name, description, collapsed)
+  for their order. `help` (Markdown) and `example` on settings, and on inputs, whose example is a few
+  CSV rows. Checked as the server checks them.
 - Several outputs: `outputs.mode: multiple` with fixed `ports`, outputs the user adds through a
   setting of the new type `outputs` (`from`), and `main`; at most 16 outputs per block. `run`
   returns a dict of DataFrames, test cases expect `expected/<output>.csv` per output, and `test` and

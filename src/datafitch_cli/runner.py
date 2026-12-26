@@ -26,6 +26,7 @@ import tempfile
 from importlib import resources
 
 from . import manifest as manifest_rules
+from . import rowcolumns
 from . import rules
 
 SCHEMA_MARKER = "__DF_PLUGIN_SCHEMA__"
@@ -63,7 +64,58 @@ def with_defaults(manifest, settings):
     for k, v in (settings or {}).items():
         if v is not None and v != "":
             merged[k] = v
+    # Each row of a list setting gets its fields' defaults the same way.
+    for f in manifest.get("config") or []:
+        if isinstance(f, dict) and f.get("type") == "list" and isinstance(merged.get(f.get("key")), list):
+            row = {"config": f.get("fields") or []}
+            merged[f["key"]] = [with_defaults(row, r if isinstance(r, dict) else {}) for r in merged[f["key"]]]
     return merged
+
+
+def with_column_names(manifest, settings):
+    """
+    The manifest with each output column that takes its name from a setting (``nameFrom``) named as
+    the settings say; the manifest itself when none does. As the platform's
+    PluginManifest.withColumnNames.
+    """
+    out = manifest.get("outputs") if isinstance(manifest.get("outputs"), dict) else None
+    if not out:
+        return manifest
+    import copy
+
+    def schemas(o):
+        yield o.get("schema")
+        for p in o.get("ports") or []:
+            if isinstance(p, dict):
+                yield p.get("schema")
+
+    named = any(isinstance(c, dict) and (c.get("nameFrom") or c.get("forEach"))
+                for s in schemas(out) if isinstance(s, dict)
+                for c in (s.get("add") or []) + (s.get("columns") or []))
+    if not named:
+        return manifest
+    m = copy.deepcopy(manifest)
+    by_key = {f.get("key"): f for f in m.get("config") or [] if isinstance(f, dict)}
+    for s in schemas(m["outputs"]):
+        if not isinstance(s, dict):
+            continue
+        for part in ("add", "columns"):
+            if not isinstance(s.get(part), list):
+                continue
+            cols = []
+            for c in s[part]:
+                if isinstance(c, dict) and c.get("forEach"):
+                    # Once per row of the list setting, named by its pattern (rowcolumns.py).
+                    cols.extend(rowcolumns.expand(c, by_key.get(c["forEach"]), settings))
+                    continue
+                if isinstance(c, dict) and c.get("nameFrom"):
+                    v = (settings or {}).get(c["nameFrom"])
+                    text = "" if v is None else str(v).strip()
+                    if text:
+                        c["name"] = text
+                cols.append(c)
+            s[part] = cols
+    return m
 
 
 def sdk_source():
@@ -154,6 +206,8 @@ def body(manifest, settings, report_schema):
         "version": manifest.get("version"),
         "network": list(permissions.get("network") or []),
         "secretKeys": [f["key"] for f in manifest.get("config") or [] if isinstance(f, dict) and f.get("type") == "secret"],
+        # Columns repeated for each row of a list setting, by list and row: ctx.row_columns("rules").
+        "rowColumns": rowcolumns.by_row(manifest),
     }
     required = {}
     required_inputs = []
@@ -357,6 +411,7 @@ def run(manifest, files, settings, inputs_csv, execution_context=None, report_sc
     :param python: the interpreter to run in; it needs pandas. Defaults to the one running the CLI.
     """
     execution_context = execution_context if execution_context is not None else {"testRun": True}
+    manifest = with_column_names(manifest, with_defaults(manifest, settings))
     work = tempfile.mkdtemp(prefix="datafitch_run_")
     try:
         input_paths = {}

@@ -222,3 +222,35 @@ def test_a_fixtures_outputs_setting_follows_the_block_rules():
     fails = _fails(draft)
     assert "Fixture 'basic': 'routes' entry 3 has id 'unmatched', which is the name of a fixed output. Give it another id." in fails
     assert "Fixture 'basic': 'routes' entry 3 repeats the label 'gold'. Give each output a different label (case is ignored)." in fails
+
+
+def test_an_output_column_can_take_its_name_from_a_text_setting():
+    from datafitch_cli.runner import with_column_names
+
+    m = {"outputs": {"schema": {"passthrough": "rows", "add": [{"name": "total", "type": "DECIMAL", "nameFrom": "outputColumn"}]}}}
+    assert with_column_names(m, {"outputColumn": " grand_total "})["outputs"]["schema"]["add"][0]["name"] == "grand_total"
+    assert with_column_names(m, {"outputColumn": ""})["outputs"]["schema"]["add"][0]["name"] == "total"
+    assert m["outputs"]["schema"]["add"][0]["name"] == "total"
+
+
+def test_each_row_of_a_list_setting_gets_its_fields_defaults():
+    from datafitch_cli.runner import with_defaults
+
+    m = {"config": [{"key": "rules", "type": "list", "fields": [{"key": "column", "type": "columns"}, {"key": "decimals", "type": "number", "default": 2}]}]}
+    assert with_defaults(m, {"rules": [{"column": "a"}, {"column": "b", "decimals": 0}]}) == {"rules": [{"column": "a", "decimals": 2}, {"column": "b", "decimals": 0}]}
+
+
+def test_settings_can_be_grouped_and_carry_fuller_help():
+    draft = templates.route_by_value("acme.demo", "Demo")
+    m = draft["manifest"]
+    m["config"][0]["group"] = "Basics"
+    m["config"][0]["help"] = "What it **does**."
+    m["groups"] = [{"name": "Basics", "description": "The settings most blocks need."}]
+    m["inputs"][0]["example"] = "id,amount\n1,10.5"
+    assert _fails(draft) == []
+
+    m["groups"].append({"name": "basics"})
+    m["inputs"][0]["example"] = "one line"
+    fails = _fails(draft)
+    assert "The group 'basics' is declared twice." in fails
+    assert "The example of input '%s' is CSV: a header line, then a few rows." % m["inputs"][0]["alias"] in fails
