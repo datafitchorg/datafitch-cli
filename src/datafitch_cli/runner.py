@@ -26,8 +26,7 @@ import tempfile
 from importlib import resources
 
 from . import manifest as manifest_rules
-from . import rowcolumns
-from . import rules
+from . import rowcolumns, rules
 
 SCHEMA_MARKER = "__DF_PLUGIN_SCHEMA__"
 #: With several outputs: a line of {output name: {column: dtype}}, after the main output's SCHEMA_MARKER line.
