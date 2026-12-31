@@ -34,6 +34,11 @@ def credentials_path():
     return os.path.join(config_dir(), "credentials.json")
 
 
+# DataFitch's hosted service: what `datafitch login` offers when you press Enter. Its API answers
+# command-line clients; on-premises installs type their own address.
+DEFAULT_URL = "https://app.datafitch.io"
+
+
 def _load_file():
     path = credentials_path()
     if not os.path.isfile(path):
@@ -83,7 +88,7 @@ def resolve(profile=None):
         key = key or saved.get("apiKey")
         source = "profile '%s'" % name if saved else "environment"
     if not url:
-        raise CredentialsError("No DataFitch address. Run `datafitch login`, or set DF_URL (e.g. https://acme.datafitch.com).")
+        raise CredentialsError("No DataFitch address. Run `datafitch login`, or set DF_URL (e.g. %s)." % DEFAULT_URL)
     if not key:
         raise CredentialsError("No API key. Run `datafitch login`, or set DF_API_KEY to a key with the plugins:write scope.")
     return normalise_url(url), key, source

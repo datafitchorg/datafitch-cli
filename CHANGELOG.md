@@ -5,6 +5,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+- `datafitch login` offers DataFitch's hosted service, `https://app.datafitch.io`, when you press
+  Enter at the address prompt. On-premises installs type their own address, or pass `--url`.
+
 ## 0.2.0
 
 - `datafitch data push <file-or-folder> --stream NAME`: send files to a stream. Large files go in

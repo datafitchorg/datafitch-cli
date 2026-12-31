@@ -80,10 +80,10 @@ Then:
 
 ```console
 $ datafitch login
-DataFitch address (e.g. https://acme.datafitch.com): https://acme.datafitch.com
+DataFitch address [https://app.datafitch.io]:
 Paste an API key with the plugins:write scope (Settings > API Keys). It is not shown as you type.
 API key:
-Logged in to https://acme.datafitch.com as jane, namespace Finance.
+Logged in to https://app.datafitch.io as jane, namespace Finance.
 ```
 
 More in [API keys and logging in](authentication.md).

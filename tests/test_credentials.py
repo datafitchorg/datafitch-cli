@@ -49,3 +49,26 @@ def test_plain_http_is_for_localhost_only():
 def test_nothing_saved_says_how_to_log_in():
     with pytest.raises(credentials.CredentialsError, match="datafitch login"):
         credentials.resolve()
+
+
+def test_login_offers_the_hosted_service_when_enter_is_pressed(monkeypatch, tmp_path):
+    from datafitch_cli import cli
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    prompts, seen = [], []
+    monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or "")
+    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt: "test-key")
+
+    class FakeClient(object):
+        def __init__(self, url, key):
+            seen.append(url)
+
+        def whoami(self):
+            return {"runAs": "jane", "namespaceName": "Finance", "scopes": ["streams:write"], "canPublish": False}
+
+    monkeypatch.setattr(cli, "Client", FakeClient)
+    assert cli.main(["login"]) == 0
+    assert prompts == ["DataFitch address [https://app.datafitch.io]: "]
+    assert seen == ["https://app.datafitch.io"]
+    assert credentials.resolve(None)[0] == "https://app.datafitch.io"

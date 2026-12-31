@@ -26,11 +26,14 @@ That is why publishing is a separate scope.
 
 ```console
 $ datafitch login
-DataFitch address (e.g. https://acme.datafitch.com): https://acme.datafitch.com
+DataFitch address [https://app.datafitch.io]:
 API key:
-Logged in to https://acme.datafitch.com as jane, namespace Finance.
+Logged in to https://app.datafitch.io as jane, namespace Finance.
 Scopes: plugins:write, plugins:publish
 ```
+
+Press Enter at the address prompt for DataFitch's hosted service, `https://app.datafitch.io`. If your
+company runs DataFitch itself, type its address instead, or pass `--url`.
 
 The key is typed at a hidden prompt, never as a command-line argument, so it does not end up in
 your shell history or in the list of running processes.
@@ -70,7 +73,7 @@ In CI, use environment variables instead of `login`; nothing is written to disk:
 - run: datafitch plugin test
 - run: datafitch plugin push
   env:
-    DF_URL: https://acme.datafitch.com
+    DF_URL: https://app.datafitch.io
     DF_API_KEY: ${{ secrets.DATAFITCH_API_KEY }}
 ```
 

@@ -229,7 +229,8 @@ def _conflict_message(e):
 # --------------------------------------------------------------------- account commands
 
 def cmd_login(args, out):
-    url = args.url or input("DataFitch address (e.g. https://acme.datafitch.com): ").strip()
+    # Enter takes DataFitch's hosted service; an on-premises install types its own address.
+    url = args.url or input("DataFitch address [%s]: " % credentials.DEFAULT_URL).strip() or credentials.DEFAULT_URL
     try:
         url = credentials.normalise_url(url)
     except credentials.CredentialsError as e:
@@ -1033,7 +1034,7 @@ def build_parser():
     sub = p.add_subparsers(dest="command", metavar="<command>")
 
     s = sub.add_parser("login", parents=[common], help="save the DataFitch address and an API key")
-    s.add_argument("--url", help="the DataFitch address, e.g. https://acme.datafitch.com")
+    s.add_argument("--url", help="the DataFitch address (default %s)" % credentials.DEFAULT_URL)
     s.set_defaults(fn=cmd_login)
     s = sub.add_parser("logout", parents=[common], help="forget a saved login")
     s.set_defaults(fn=cmd_logout)
