@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import stat
+import sys
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +19,7 @@ import pytest
 
 from datafitch_cli import agent, cli, sync
 from datafitch_cli.client import ApiError
-from datafitch_cli.transfer import TransferClient
+from datafitch_cli.transfer import PendingUploads, TransferClient
 
 KEY = "test-key-not-a-real-secret"
 AGENT_KEY = "agent-key-not-a-real-secret"
@@ -166,7 +167,8 @@ def _client(server):
 
 def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    # newline="": the bytes as written, not \r\n on Windows; tests compare what the server got.
+    with open(path, "w", newline="") as f:
         f.write(text)
 
 
@@ -246,7 +248,7 @@ def test_data_push_stopped_part_way_continues_on_the_next_run(server, tmp_path, 
     server.puts_before_outage = 2
     assert cli.main(["data", "push", str(f), "--stream", "Sales"]) != 0
     assert server.completed() == []
-    (pending,) = [v for v in json.load(open(tmp_path / "config" / "datafitch" / "pending-uploads.json")).values()]
+    (pending,) = [v for v in json.load(open(PendingUploads().path)).values()]
     assert len(server.uploads[pending["uploadId"]]["data"]) == 8
 
     server.puts_before_outage = None
@@ -255,7 +257,7 @@ def test_data_push_stopped_part_way_continues_on_the_next_run(server, tmp_path, 
     assert len(server.uploads) == 1  # the same upload, not a new one
     assert server.put_calls == 1  # one chunk: the 12 bytes it was missing (status gives no chunk size here)
     assert bytes(server.completed()[0]["data"]) == b"0123456789abcdefghij"
-    assert json.load(open(tmp_path / "config" / "datafitch" / "pending-uploads.json")) == {}
+    assert json.load(open(PendingUploads().path)) == {}
 
 
 def test_data_push_sends_a_changed_file_anew(server, tmp_path, monkeypatch):
@@ -381,7 +383,8 @@ def test_register_saves_own_key_privately_and_sends_no_paths(server, tmp_path):
     assert str(folder) not in json.dumps(sent)
     config = agent.load_config()
     assert config["agentKey"] == AGENT_KEY and config["agentId"] == "agent-1"
-    assert stat.S_IMODE(os.stat(agent.config_path()).st_mode) == 0o600
+    if sys.platform != "win32":  # POSIX file modes; on Windows the profile folder's ACL protects it
+        assert stat.S_IMODE(os.stat(agent.config_path()).st_mode) == 0o600
     assert cli.main(["agent", "register", "--name", "laptop", "--folder", "sales=%s:Sales Feed" % folder]) == cli.USAGE
 
 
