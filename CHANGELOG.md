@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.2.0
+
+- `datafitch data push <file-or-folder> --stream NAME`: send files to a stream. Large files go in
+  chunks and resume after a dropped connection; `--wait` reports each delivery's load status.
+- `datafitch data sync <folder> --stream NAME [--watch]`: send a folder's new and changed files.
+  What was sent is kept in `.datafitch-sync.json`; a file is sent once it has stopped changing,
+  and a merely touched file is not sent again.
+- `datafitch agent`: the local agent. `register` (with your login's key, once; the agent gets its
+  own key), `run`, `status`, `folders add/remove` and `install-service` (launchd, systemd or Task
+  Scheduler). It connects out only, long-polls DataFitch for "sync now" and stop, and sends only the
+  folders listed in its config. Needs a DataFitch server with resumable uploads and agents.
 - `kind: load | transform | combine | write`. A loader declares no inputs; a combiner with fewer
   than two is warned.
 - Settings of type `list`: a repeating group whose `fields` are the settings of one row. Each row
