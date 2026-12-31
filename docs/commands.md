@@ -178,3 +178,33 @@ $ datafitch plugin versions [DIR]
 
 The plugin's published versions, with their state (published, deprecated, withdrawn) and who
 published them. Deprecating and withdrawing versions are done in the browser.
+
+## Sending files
+
+Needs a key with `streams:write`. Details: [Sending files](data-sync.md), [The local agent](agent.md).
+
+### data push
+
+```console
+$ datafitch data push FILE-OR-FOLDER --stream NAME [--pattern GLOBS] [-r] [--process-date D] [--tag T] [--wait SECONDS]
+```
+
+Sends a file, or every matching file in a folder, once, in resumable chunks.
+
+### data sync
+
+```console
+$ datafitch data sync FOLDER --stream NAME [--pattern GLOBS] [-r] [--watch] [--interval S] [--settle S] [--reset]
+```
+
+Sends the folder's new and changed files, remembering what it sent in `.datafitch-sync.json`.
+
+### agent
+
+```console
+$ datafitch agent register --name NAME --folder NAME=PATH:STREAM[:PATTERN] [--folder ...] [--no-recursive] [--interval S]
+$ datafitch agent run [--once] [--interval S]
+$ datafitch agent status
+$ datafitch agent folders add NAME=PATH:STREAM[:PATTERN] | datafitch agent folders remove NAME
+$ datafitch agent install-service [--print]
+```

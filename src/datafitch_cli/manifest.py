@@ -185,12 +185,14 @@ def _groups(m, fields, r):
             continue
         g = str(f.get("group")).strip()
         if not g or len(g) > rules.MAX_GROUP_NAME:
-            r.fails(L1, "config.%s.group" % f.get("key"), "The group of setting '%s' is a section heading of 1 to %d characters." % (f.get("key"), rules.MAX_GROUP_NAME))
+            r.fails(L1, "config.%s.group" % f.get("key"),
+                    "The group of setting '%s' is a section heading of 1 to %d characters." % (f.get("key"), rules.MAX_GROUP_NAME))
             continue
         if g.lower() not in used:
             used.append(g.lower())
         if groups and g.lower() not in declared:
-            r.warns(L1, "config.%s.group" % f.get("key"), "Setting '%s' is in group '%s', which groups does not declare: add it there with a description." % (f.get("key"), g))
+            r.warns(L1, "config.%s.group" % f.get("key"),
+                    "Setting '%s' is in group '%s', which groups does not declare: add it there with a description." % (f.get("key"), g))
     if len(set(declared) | set(used)) > rules.MAX_GROUPS:
         r.fails(L1, "groups", "Settings are in %d groups; a block shows at most %d sections." % (len(set(declared) | set(used)), rules.MAX_GROUPS))
 
@@ -324,7 +326,8 @@ def _repeated_column(c, by_key, path, r):
     if c.get("nameFrom"):
         r.fails(L1, path, "Column '%s' has both forEach and nameFrom; a repeated column takes its name from its pattern." % c.get("name"))
     if not rowcolumns.has_token(c.get("name")):
-        r.fails(L1, path, "Column '%s' repeats for each row of '%s' but its name has no {field} or {#}, so every row would name the same column. Use e.g. %s_{#}."
+        r.fails(L1, path, "Column '%s' repeats for each row of '%s' but its name has no {field} or {#}, so every row would name the same column. "
+                "Use e.g. %s_{#}."
                 % (c.get("name"), c["forEach"], c.get("name")))
     keys = sorted(f.get("key") for f in lf.get("fields") or [] if isinstance(f, dict) and f.get("key"))
     for used in rowcolumns.fields(c.get("name")):

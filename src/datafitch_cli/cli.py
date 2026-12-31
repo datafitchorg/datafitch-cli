@@ -13,16 +13,19 @@ failed, 2 bad usage or local problem, 3 the server refused or could not be reach
 changed on the server since your last pull or push.
 """
 import argparse
+import fnmatch
 import getpass
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 
-from . import __version__, compare, credentials, manifest, package, rules, runner, static, templates
+from . import __version__, agent, compare, credentials, manifest, package, rules, runner, static, sync, templates
 from .client import ApiError, Client
 from .report import FAIL, LEVEL_NAMES, PASS, SKIPPED, WARN, Report
+from .transfer import RETRYABLE, PendingUploads, TransferClient, sha256_file
 
 OK, CHECKS_FAILED, USAGE, SERVER, CONFLICT = 0, 1, 2, 3, 4
 
@@ -231,7 +234,7 @@ def cmd_login(args, out):
         url = credentials.normalise_url(url)
     except credentials.CredentialsError as e:
         raise Stop(str(e)) from None
-    print("Paste an API key with the plugins:write scope (Settings > API Keys). It is not shown as you type.")
+    print("Paste an API key (Settings > API Keys): plugins:write for plugins, streams:write for data and the agent. It is not shown as you type.")
     key = getpass.getpass("API key: ").strip()
     if not key:
         raise Stop("No key entered.")
@@ -683,6 +686,269 @@ def cmd_versions(args, out):
 
 # --------------------------------------------------------------------- parser
 
+# --------------------------------------------------------------------- data commands
+
+TERMINAL_BAD = ("FAILED", "DQ_FAILED", "REJECTED", "ERROR")
+
+
+def _transfer(args):
+    try:
+        url, key, _ = credentials.resolve(args.profile)
+    except credentials.CredentialsError as e:
+        raise Stop(str(e)) from None
+    return TransferClient(url, key), url
+
+
+def _progress_printer():
+    """A one-line progress meter on a terminal; nothing otherwise (the 'sent' line follows)."""
+    if not sys.stdout.isatty():
+        return None
+    def show(name, sent, total):
+        pct = 100.0 * sent / total if total else 100.0
+        sys.stdout.write("\r  %-40s %6.1f%%  %s / %s" % (name[-40:], pct, _size(sent), _size(total)))
+        if sent >= total:
+            sys.stdout.write("\n")
+        sys.stdout.flush()
+    return show
+
+
+def _size(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
+        n /= 1024.0
+    return str(n)
+
+
+def _files_to_push(target, patterns, recursive):
+    if os.path.isfile(target):
+        return [(target, os.path.basename(target))]
+    if not os.path.isdir(target):
+        raise Stop("%s is neither a file nor a folder." % target)
+    found = []
+    for root, dirs, names in os.walk(target):
+        dirs[:] = sorted(d for d in dirs if not sync.ignored(d)) if recursive else []
+        for name in sorted(names):
+            if sync.ignored(name) or not any(fnmatch.fnmatch(name, p) for p in patterns):
+                continue
+            full = os.path.join(root, name)
+            if os.path.isfile(full) and not os.path.islink(full) and os.path.getsize(full) > 0:
+                found.append((full, os.path.relpath(full, target).replace(os.sep, "/")))
+    return found
+
+
+def _await_instance(client, instance_id, seconds, sleep=time.sleep):
+    deadline = time.monotonic() + seconds
+    latest = None
+    while True:
+        try:
+            latest = client.instance(instance_id)
+        except ApiError as e:
+            if e.status not in (0, 404):
+                raise
+        if latest and latest.get("status") not in (None, "IN_PROGRESS"):
+            return latest
+        if time.monotonic() >= deadline:
+            return latest
+        sleep(2)
+
+
+def cmd_data_push(args, out):
+    client, url = _transfer(args)
+    patterns = [p.strip() for p in (args.pattern or "*").split(",") if p.strip()]
+    files = _files_to_push(args.target, patterns, args.recursive)
+    if not files:
+        raise Stop("No files to send in %s (pattern %s)." % (args.target, ",".join(patterns)))
+    show = _progress_printer()
+    pending = PendingUploads()
+    failed = bad = 0
+    for full, label in files:
+        key = PendingUploads.key(url, args.stream, args.stream_id, full)
+        earlier = pending.get(key) or {}
+        digest = earlier.get("sha256") or sha256_file(full)
+        if earlier.get("uploadId"):
+            out.dim("%s: continuing the upload an earlier run started" % label)
+        try:
+            answer = client.upload_file(
+                full, stream=args.stream, stream_id=args.stream_id, process_date=args.process_date, tag=args.tag,
+                resume_upload_id=earlier.get("uploadId"), sha256=digest,
+                on_started=lambda uid, k=key, d=digest: pending.put(k, uid, d),
+                progress=(lambda s, t, n=label: show(n, s, t)) if show else None,
+            ) or {}
+        except ApiError as e:
+            if e.status in RETRYABLE:
+                # Kept: the same command continues from what the server holds.
+                out.bad("%s: %s. Run the same command again to continue where it stopped." % (label, e))
+            else:
+                pending.drop(key)
+                if e.status in (401, 403):
+                    raise Stop("%s: %s (HTTP %d). The key needs the streams:write scope." % (label, e, e.status), SERVER) from None
+                out.bad("%s: %s (HTTP %d)" % (label, e, e.status))
+            failed += 1
+            continue
+        pending.drop(key)
+        instance_id = answer.get("instanceId")
+        status = (answer.get("instance") or {}).get("status") or answer.get("status")
+        if args.wait and instance_id:
+            final = _await_instance(client, instance_id, args.wait) or {}
+            status = final.get("status") or status
+            if status in TERMINAL_BAD:
+                bad += 1
+                out.bad("%s -> instance %s: %s" % (label, instance_id, status))
+                continue
+        out.ok("sent %s (%s) -> instance %s%s" % (label, _size(os.path.getsize(full)), instance_id or "?", " [%s]" % status if status else ""))
+    print("%d sent, %d failed%s." % (len(files) - failed, failed, ", %d did not load" % bad if bad else ""))
+    if failed:
+        return SERVER
+    return CHECKS_FAILED if bad else OK
+
+
+def cmd_data_sync(args, out):
+    client, url = _transfer(args)
+    show = _progress_printer()
+    patterns = [p.strip() for p in (args.pattern or "*").split(",") if p.strip()]
+    try:
+        engine = sync.SyncEngine(
+            args.dir, args.stream, client, patterns=patterns, recursive=args.recursive, process_date=args.process_date,
+            tag=args.tag, reset=args.reset, log=lambda m: (out.bad if m.startswith("!") else out.ok)(m), stream_id=args.stream_id,
+            progress=show,
+        )
+    except sync.SyncError as e:
+        raise Stop(str(e)) from None
+
+    def once():
+        try:
+            return engine.run_once(settle=args.settle)
+        except ApiError as e:
+            raise Stop("%s (HTTP %d). The key needs the streams:write scope." % (e, e.status), SERVER) from None
+
+    if not args.watch:
+        result = once()
+        print("%d sent, %d failed, %d unchanged%s." % (
+            len(result["sent"]), len(result["failed"]), result["unchanged"],
+            ", %d still being written (run again)" % len(result["pending"]) if result["pending"] else ""))
+        return SERVER if result["failed"] else OK
+    out.dim("Watching %s every %ds -> stream '%s'. Ctrl-C to stop." % (engine.folder, args.interval, args.stream))
+    while True:
+        result = engine.step()
+        if result["sent"] or result["failed"]:
+            print("%s  %d sent, %d failed" % (time.strftime("%H:%M:%S"), len(result["sent"]), len(result["failed"])))
+        time.sleep(args.interval)
+
+
+# --------------------------------------------------------------------- agent commands
+
+def _agent_api(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except agent.AgentError as e:
+        raise Stop(str(e)) from None
+    except sync.SyncError as e:
+        raise Stop(str(e)) from None
+    except ApiError as e:
+        raise Stop("%s%s" % (e, "" if e.status == 0 else " (HTTP %d)" % e.status), SERVER) from None
+
+
+def cmd_agent_register(args, out):
+    try:
+        url, key, _ = credentials.resolve(args.profile)
+    except credentials.CredentialsError as e:
+        raise Stop(str(e)) from None
+    folders = [_agent_api(agent.parse_folder, spec, not args.no_recursive) for spec in args.folder or []]
+    data = _agent_api(agent.register, url, key, args.name, folders, args.interval)
+    out.ok("Registered agent '%s' (%s) with %s." % (data["name"], data["agentId"], data["server"]))
+    out.dim("Its own key is saved in %s (readable by you only); your login's key is not used by the agent." % agent.config_path())
+    for f in folders:
+        print("  %-16s %s -> %s%s" % (f["name"], f["path"], f["stream"], " (%s)" % f["pattern"] if f.get("pattern") else ""))
+    print("Start it with `datafitch agent run`, or keep it running with `datafitch agent install-service`.")
+    return OK
+
+
+def cmd_agent_run(args, out):
+    config = _agent_api(agent.load_config)
+    if not config.get("folders"):
+        raise Stop("The agent has no folders. Add one with `datafitch agent folders add NAME=PATH:STREAM`.")
+    if args.interval:
+        config["intervalSeconds"] = args.interval
+
+    def log(message):
+        print("%s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), message), flush=True)
+
+    runner_ = agent.Agent(config, log=log)
+    log("agent '%s' (%s) connected to %s; %d folder(s), sync every %ds" % (
+        config.get("name"), config["agentId"], config["server"], len(config["folders"]), runner_.interval))
+    reason = runner_.run(max_cycles=1 if args.once else None)
+    if reason:
+        log("stopped: %s" % reason)
+        return SERVER if "refused" in reason or "does not know" in reason else OK
+    return OK
+
+
+def cmd_agent_status(args, out):
+    config = _agent_api(agent.load_config)
+    print("Agent:      %s (%s)" % (config.get("name"), config.get("agentId")))
+    print("Server:     %s" % config.get("server"))
+    print("Config:     %s" % agent.config_path())
+    print("Interval:   %ss" % config.get("intervalSeconds", agent.DEFAULT_INTERVAL))
+    print("Folders:")
+    for f in config.get("folders") or []:
+        sent = failed = 0
+        path = agent.manifest_path(f["name"])
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as fh:
+                files = (json.load(fh).get("files") or {}).values()
+            sent = sum(1 for e in files if e.get("status") == "COMPLETE")
+            failed = sum(1 for e in files if e.get("status") == "FAILED")
+        state = "" if os.path.isdir(f["path"]) else "  (folder missing)"
+        print("  %-16s %s -> %s%s  sent %d, failed %d%s" % (
+            f["name"], f["path"], f["stream"], " (%s)" % f["pattern"] if f.get("pattern") else "", sent, failed, state))
+    kind, path, _, _ = agent.service_definition()
+    if path:
+        print("Service:    %s (%s)" % (path, "installed" if os.path.isfile(path) else "not installed"))
+    return OK
+
+
+def cmd_agent_folders_add(args, out):
+    config = _agent_api(agent.load_config)
+    folder = _agent_api(agent.parse_folder, args.spec, not args.no_recursive)
+    if any(f["name"] == folder["name"] for f in config["folders"]):
+        raise Stop("There is already a folder named '%s'. Remove it first." % folder["name"])
+    config["folders"].append(folder)
+    agent.save_config(config)
+    out.ok("Added %s: %s -> %s. A running agent picks it up when restarted." % (folder["name"], folder["path"], folder["stream"]))
+    return OK
+
+
+def cmd_agent_folders_remove(args, out):
+    config = _agent_api(agent.load_config)
+    kept = [f for f in config["folders"] if f["name"] != args.name]
+    if len(kept) == len(config["folders"]):
+        raise Stop("No folder named '%s'." % args.name)
+    config["folders"] = kept
+    agent.save_config(config)
+    path = agent.manifest_path(args.name)
+    if os.path.isfile(path):
+        os.remove(path)
+    out.ok("Removed %s. A running agent stops syncing it when restarted." % args.name)
+    return OK
+
+
+def cmd_agent_install_service(args, out):
+    _agent_api(agent.load_config)
+    kind, path, content, start = agent.service_definition()
+    if kind == "schtasks" or args.print:
+        print(content)
+        if kind == "schtasks":
+            out.dim("Run the command above in a Command Prompt to start the agent at every logon.")
+        return OK
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content)
+    out.ok("Wrote %s." % path)
+    print("Start it now and at every login with:\n  %s" % start)
+    return OK
+
+
 DOCS = "https://github.com/datafitchorg/datafitch-cli#documentation"
 
 GET_STARTED = """\
@@ -703,6 +969,11 @@ more help:
   walkthrough   https://github.com/datafitchorg/datafitch-cli/blob/main/docs/walkthrough.md
   examples      https://github.com/datafitchorg/datafitch-cli/tree/main/examples
   docs          %s
+
+send files (needs a key with streams:write):
+  datafitch data push sales.csv --stream "Sales Feed"
+  datafitch data sync ./exports --stream "Sales Feed" --watch
+  datafitch agent register --name my-laptop --folder "sales=~/Sales:Sales Feed"
 
 upgrade:  pipx upgrade datafitch-cli     (or: python -m pip install -U datafitch-cli)
 """ % DOCS
@@ -725,6 +996,28 @@ walkthrough: https://github.com/datafitchorg/datafitch-cli/blob/main/docs/walkth
 """
 
 
+DATA_HELP = """\
+examples:
+  datafitch data push sales.csv --stream "Sales Feed" --wait 120
+  datafitch data push ./exports --stream "Sales Feed" --pattern "*.csv,*.xlsx" -r
+  datafitch data sync ./exports --stream "Sales Feed"            only new and changed files
+  datafitch data sync ./exports --stream "Sales Feed" --watch    keep sending as files arrive
+
+Large files are sent in chunks and resume where they stopped. `sync` remembers what it sent in
+.datafitch-sync.json in the folder. Docs: https://github.com/datafitchorg/datafitch-cli/blob/main/docs/data-sync.md
+"""
+
+AGENT_HELP = """\
+set up once:
+  datafitch login                                     a key with streams:write
+  datafitch agent register --name finance-laptop --folder "sales=~/Sales:Sales Feed:*.csv"
+  datafitch agent install-service                     start at login (or: datafitch agent run)
+
+The agent connects out only, sends just the folders listed in its config, and uses its own key,
+which DataFitch revokes when the agent is disabled. Docs: https://github.com/datafitchorg/datafitch-cli/blob/main/docs/agent.md
+"""
+
+
 def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--profile", help="saved login to use (default: $DF_PROFILE or 'default')")
@@ -732,7 +1025,7 @@ def build_parser():
 
     p = argparse.ArgumentParser(
         prog="datafitch",
-        description="Write, test and publish DataFitch plugins from your own editor.",
+        description="Write, test and publish DataFitch plugins from your own editor, and send files to DataFitch streams.",
         epilog=GET_STARTED,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -831,14 +1124,79 @@ def build_parser():
     s.add_argument("dir", nargs="?", help="plugin folder (default: the current folder)")
     s.set_defaults(fn=cmd_versions)
 
-    return p, plugin
+    data = sub.add_parser("data", help="send files to a DataFitch stream (run `datafitch data -h`)",
+                          description="Send files from this machine to a DataFitch stream. Needs a key with streams:write.",
+                          epilog=DATA_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ds = data.add_subparsers(dest="data_command", metavar="<data command>")
+
+    def data_common(parser):
+        parser.add_argument("--stream", help="the stream's name")
+        parser.add_argument("--stream-id", help="the stream's id (instead of --stream)")
+        parser.add_argument("--pattern", help="file name glob(s), comma separated (default: every file)")
+        parser.add_argument("--recursive", "-r", action="store_true", help="include subfolders")
+        parser.add_argument("--process-date", metavar="YYYY-MM-DD", help="the deliveries' process date (default: the stream's date parser, else today)")
+        parser.add_argument("--tag", help="instance tag for the deliveries")
+
+    s = ds.add_parser("push", parents=[common], help="send a file, or every file in a folder, once")
+    s.add_argument("target", help="a file or a folder")
+    data_common(s)
+    s.add_argument("--wait", type=int, metavar="SECONDS", help="wait for each delivery to finish loading and report its status")
+    s.set_defaults(fn=cmd_data_push)
+
+    s = ds.add_parser("sync", parents=[common], help="send a folder's new and changed files; remembers what was sent")
+    s.add_argument("dir", help="the folder")
+    data_common(s)
+    s.add_argument("--watch", action="store_true", help="keep running and send files as they appear")
+    s.add_argument("--interval", type=int, default=30, metavar="SECONDS", help="with --watch: how often to look (default 30)")
+    s.add_argument("--settle", type=float, default=2.0, metavar="SECONDS",
+                   help="a file is sent once its size and time hold still this long (default 2)")
+    s.add_argument("--reset", action="store_true", help="forget what was sent (every file is sent again)")
+    s.set_defaults(fn=cmd_data_sync)
+
+    ag = sub.add_parser("agent", help="this machine's folders as DataFitch sources (run `datafitch agent -h`)",
+                        description="The local agent: sends files from folders on this machine to DataFitch streams. "
+                                    "It only connects out; the server can ask it to sync, never to read a path.",
+                        epilog=AGENT_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ags = ag.add_subparsers(dest="agent_command", metavar="<agent command>")
+
+    s = ags.add_parser("register", parents=[common], help="register this machine (uses your login's key once)")
+    s.add_argument("--name", required=True, help="what DataFitch calls this agent, e.g. finance-laptop")
+    s.add_argument("--folder", action="append", metavar="NAME=PATH:STREAM[:PATTERN]", help="a folder to expose (repeatable)")
+    s.add_argument("--no-recursive", action="store_true", help="do not include subfolders")
+    s.add_argument("--interval", type=int, default=agent.DEFAULT_INTERVAL, metavar="SECONDS", help="how often to sync (default 60)")
+    s.set_defaults(fn=cmd_agent_register)
+
+    s = ags.add_parser("run", parents=[common], help="run the agent in the foreground")
+    s.add_argument("--interval", type=int, metavar="SECONDS", help="override the sync interval")
+    s.add_argument("--once", action="store_true", help="sync once, send one heartbeat, then exit")
+    s.set_defaults(fn=cmd_agent_run)
+
+    s = ags.add_parser("status", parents=[common], help="the agent's folders and what has been sent")
+    s.set_defaults(fn=cmd_agent_status)
+
+    fo = ags.add_parser("folders", help="add or remove a folder")
+    fos = fo.add_subparsers(dest="folders_command", metavar="<add|remove>")
+    s = fos.add_parser("add", parents=[common], help="expose another folder")
+    s.add_argument("spec", metavar="NAME=PATH:STREAM[:PATTERN]")
+    s.add_argument("--no-recursive", action="store_true", help="do not include subfolders")
+    s.set_defaults(fn=cmd_agent_folders_add)
+    s = fos.add_parser("remove", parents=[common], help="stop exposing a folder")
+    s.add_argument("name")
+    s.set_defaults(fn=cmd_agent_folders_remove)
+
+    s = ags.add_parser("install-service", parents=[common], help="keep the agent running: launchd (macOS), systemd (Linux), Task Scheduler (Windows)")
+    s.add_argument("--print", action="store_true", help="only print the service definition")
+    s.set_defaults(fn=cmd_agent_install_service)
+
+    return p, {"plugin": plugin, "data": data, "agent": ag, "folders": fo}
 
 
 def main(argv=None):
-    parser, plugin_parser = build_parser()
+    parser, groups = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "fn", None):
-        (plugin_parser if args.command == "plugin" else parser).print_help()
+        group = "folders" if getattr(args, "agent_command", None) == "folders" else args.command
+        groups.get(group, parser).print_help()
         return USAGE
     out = Out(_use_color(args))
     try:

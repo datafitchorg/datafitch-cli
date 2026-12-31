@@ -237,7 +237,9 @@ def test_each_row_of_a_list_setting_gets_its_fields_defaults():
     from datafitch_cli.runner import with_defaults
 
     m = {"config": [{"key": "rules", "type": "list", "fields": [{"key": "column", "type": "columns"}, {"key": "decimals", "type": "number", "default": 2}]}]}
-    assert with_defaults(m, {"rules": [{"column": "a"}, {"column": "b", "decimals": 0}]}) == {"rules": [{"column": "a", "decimals": 2}, {"column": "b", "decimals": 0}]}
+    assert with_defaults(m, {"rules": [{"column": "a"}, {"column": "b", "decimals": 0}]}) == {
+        "rules": [{"column": "a", "decimals": 2}, {"column": "b", "decimals": 0}]
+    }
 
 
 def test_settings_can_be_grouped_and_carry_fuller_help():

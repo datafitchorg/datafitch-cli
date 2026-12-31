@@ -68,8 +68,8 @@ def run_all(plugin_key, manifest, files, fixtures, report, python=None, only=Non
 
 
 def run_fixture(plugin_key, manifest, files, fixture, report, python=None):
-    from .runner import with_column_names
     from . import rowcolumns
+    from .runner import with_column_names
     # The output columns as this fixture's settings name them; rows of a list naming one column twice
     # are a difference of their own, said before the run's.
     clashes = rowcolumns.clashes(manifest, with_settings(manifest, fixture))

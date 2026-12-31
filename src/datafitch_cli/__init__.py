@@ -1,5 +1,5 @@
 """
-datafitch_cli: write, test and publish DataFitch plugins from your own editor.
+datafitch_cli: write, test and publish DataFitch plugins from your own editor, and send files to streams.
 
 The command is ``datafitch`` (see ``datafitch --help``). The pieces:
 
@@ -10,7 +10,10 @@ The command is ``datafitch`` (see ``datafitch --help``). The pieces:
 - ``compare``   compares a run's output with a test case's expected rows (level 3)
 - ``package``   a plugin folder on disk <-> the draft the server stores
 - ``client``    the DataFitch API, authenticated with an API key
+- ``transfer``  resumable uploads and the agent's calls
+- ``sync``      a folder kept in step with a stream (``data sync`` and the agent)
+- ``agent``     the local agent: config, heartbeat loop, service files
 - ``cli``       the commands
 """
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"

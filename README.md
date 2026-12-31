@@ -33,6 +33,7 @@ folder, with the output of every step.
 - [What a plugin looks like](#what-a-plugin-looks-like)
 - [Install](#install)
 - [The workflow](#the-workflow)
+- [Sending files to a stream](#sending-files-to-a-stream)
 - [Examples](#examples)
 - [Documentation](#documentation)
 - [Security and privacy](#security-and-privacy)
@@ -207,6 +208,32 @@ datafitch plugin publish      # pipelines can use this version now
 Run it in CI too: `datafitch plugin test` on every pull request, `push` on merge, with an API key
 from your CI's secret store. See [API keys and logging in](docs/authentication.md#continuous-integration).
 
+## Sending files to a stream
+
+The same CLI sends files from your machine to a DataFitch stream. It needs an API key with the
+`streams:write` scope.
+
+```console
+$ datafitch data push sales.csv --stream "Sales Feed" --wait 120     # one file, wait for it to load
+$ datafitch data sync ./exports --stream "Sales Feed"                # only new and changed files
+$ datafitch data sync ./exports --stream "Sales Feed" --watch        # keep sending as files arrive
+```
+
+Files of any size go in chunks and resume where they stopped after a dropped connection. `sync`
+remembers what it sent, sends a file again only when its content changed, and waits until a file
+has stopped growing. See [Sending files](docs/data-sync.md).
+
+To make a folder on a laptop or server a source that DataFitch pipelines can rely on, run the
+**local agent**. It connects out only, sends just the folders you list, and DataFitch can ask it to
+sync now or disable it:
+
+```console
+$ datafitch agent register --name finance-laptop --folder "sales=~/Sales:Sales Feed:*.csv"
+$ datafitch agent install-service      # start at login (or: datafitch agent run)
+```
+
+See [The local agent](docs/agent.md).
+
 ## Examples
 
 | Example | Shows |
@@ -232,6 +259,8 @@ Every example passes its tests and the publishing checks in CI. See [examples/](
 | [The plugin folder](docs/plugin-folder.md) | Every file, test cases, what is never sent |
 | [Commands](docs/commands.md) | Every command, option and exit code |
 | [Local runs and the server](docs/local-and-server.md) | What is identical, what can differ |
+| [Sending files](docs/data-sync.md) | `data push` and `data sync`: resumable uploads, what sync remembers |
+| [The local agent](docs/agent.md) | Folders on your machine as sources: setup, service, security |
 | [Troubleshooting](docs/troubleshooting.md) | Common messages and what to do |
 
 The plugin standard itself (every plugin.yaml field, setting types, versioning rules) is documented at
@@ -242,6 +271,8 @@ The plugin standard itself (every plugin.yaml field, setting types, versioning r
 - **What is sent:** `push` sends your plugin's code, docs and test cases to the DataFitch address you
   logged in to, and nothing else. Dot-files, `.env` files, keys, certificates and virtual
   environments are never sent.
+- **Files:** `data push`, `data sync` and the agent send only the files you name or the folders you
+  list, to the stream you name. The agent tells DataFitch folder names and counts, never paths.
 - **Your API key** is kept in a file only you can read (or in environment variables), is sent only
   over HTTPS to that address, and is never accepted as a command-line argument.
 - **No telemetry:** the CLI collects and sends no usage data.
