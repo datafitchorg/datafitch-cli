@@ -25,7 +25,10 @@ $ datafitch data push ./exports --stream "Sales Feed" --pattern "*.csv,*.xlsx" -
 | `--tag TAG` | Instance tag, for schedules that select by tag. |
 | `--wait SECONDS` | Wait for each delivery to load and print its status. Exit code 1 if one failed or failed DQ. |
 
-`push` remembers nothing: run it twice and the file is sent twice.
+`push` does not remember what it delivered: run it twice and the file is sent twice. What it does
+remember is an upload it could not finish: run the same command again and that file continues from
+what the server holds (kept in `pending-uploads.json` in the config folder; a file that changed since
+is sent anew).
 
 ## data sync: send what is new
 
